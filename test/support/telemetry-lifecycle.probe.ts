@@ -51,8 +51,20 @@ async function main(): Promise<void> {
   const executionsOnly = process.argv.includes('--executions-only');
   process.env.OTEL_DOCUMENTS_EXECUTIONS_ONLY = String(executionsOnly);
   const chunks: Buffer[] = [];
+  const experimentIds: Array<string | undefined> = [];
+  const received = new Map<string, Buffer[]>();
+  const routing = process.argv.includes('--routing');
   const receiver = createServer((req, res) => {
-    req.on('data', (chunk: Buffer) => chunks.push(chunk));
+    experimentIds.push(
+      req.headers['x-mlflow-experiment-id'] as string | undefined,
+    );
+    req.on('data', (chunk: Buffer) => {
+      chunks.push(chunk);
+      const id = String(req.headers['x-mlflow-experiment-id'] || '');
+      const batch = received.get(id) || [];
+      batch.push(chunk);
+      received.set(id, batch);
+    });
     req.on('end', () => {
       res.setHeader('Content-Type', 'application/x-protobuf');
       res.end();
@@ -62,7 +74,17 @@ async function main(): Promise<void> {
     receiver.listen(0, '127.0.0.1', resolve),
   );
   const port = (receiver.address() as AddressInfo).port;
-  process.env.OTEL_EXPORTER_OTLP_TRACES_ENDPOINT = `http://127.0.0.1:${port}/v1/traces`;
+  if (process.argv.includes('--simple')) {
+    process.env.TELEMETRY = 'true';
+    if (process.argv.includes('--custom-experiment')) {
+      process.env.OTEL_EXPORTER_OTLP_TRACES_HEADERS =
+        'x-mlflow-experiment-id=42';
+    }
+    process.env.TELEMETRY_URL = `http://127.0.0.1:${port}/v1/traces`;
+  } else {
+    delete process.env.TELEMETRY;
+    process.env.OTEL_EXPORTER_OTLP_TRACES_ENDPOINT = `http://127.0.0.1:${port}/v1/traces`;
+  }
   let app: INestApplication | undefined;
   try {
     const module = await Test.createTestingModule({
@@ -91,13 +113,16 @@ async function main(): Promise<void> {
     ];
     const url = `${await app.getUrl()}/probe?token=PRIVATE_REQUEST_SECRET`;
     const saved = await Promise.all(
-      roots.map(async (root) => {
+      roots.map(async (root, index) => {
         const response = await fetch(url, {
           method: 'POST',
           headers: {
             authorization: 'Bearer PRIVATE_REQUEST_SECRET',
             baggage: 'key=PRIVATE_REQUEST_SECRET',
             traceparent: `00-${root}-0123456789abcdef-01`,
+            ...(routing
+              ? { 'x-mlflow-experiment-id': String(index + 11) }
+              : {}),
           },
           body: 'PRIVATE_REQUEST_SECRET',
         });
@@ -107,11 +132,29 @@ async function main(): Promise<void> {
     );
     const traceIds = saved.map((item) => item.traceparent.slice(3, 35));
     assert.deepEqual(traceIds, roots);
+    if (routing)
+      assert.deepEqual(
+        saved.map((item) => item.experimentId),
+        ['11', '12'],
+      );
     await app.close();
     app = undefined;
     assert.ok(shutdownCalls > 0);
     const wire = Buffer.concat(chunks);
     assert.ok(wire.length > 0);
+    if (routing) {
+      for (let i = 0; i < roots.length; i++) {
+        const body = Buffer.concat(received.get(String(i + 11)) || []);
+        assert.ok(body.includes(Buffer.from(roots[i], 'hex')));
+        assert.ok(body.includes(Buffer.from('Execution created')));
+        assert.equal(body.includes(Buffer.from(roots[1 - i], 'hex')), false);
+      }
+    } else if (process.argv.includes('--simple')) {
+      const expected = process.argv.includes('--custom-experiment')
+        ? '42'
+        : '0';
+      assert.ok(experimentIds.every((id) => id === expected));
+    }
     assert.equal(wire.includes(Buffer.from('PRIVATE_REQUEST_SECRET')), false);
     assert.equal(wire.includes(Buffer.from('POST /probe')), true);
     assert.equal(wire.includes(Buffer.from('connection_closed')), true);

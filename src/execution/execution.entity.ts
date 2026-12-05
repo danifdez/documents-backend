@@ -47,7 +47,7 @@ export class ExecutionEntity {
   taskType: ExecutionTaskType;
 
   @Column({ name: 'trace_context', type: 'jsonb', nullable: true })
-  traceContext: { traceparent: string } | null;
+  traceContext: { traceparent: string; experimentId?: string } | null;
 
   @Column({ type: 'jsonb', nullable: true })
   payload: AnyExecutionTaskPayload;

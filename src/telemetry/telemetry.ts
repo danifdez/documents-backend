@@ -10,8 +10,14 @@ import {
   SpanStatusCode,
   trace,
 } from '@opentelemetry/api';
-import { hrTime, W3CTraceContextPropagator } from '@opentelemetry/core';
+import {
+  hrTime,
+  parseKeyPairsIntoRecord,
+  W3CTraceContextPropagator,
+} from '@opentelemetry/core';
 import type { IncomingMessage } from 'node:http';
+import { readFileSync } from 'node:fs';
+import type { AgentOptions } from 'node:https';
 import { resourceFromAttributes } from '@opentelemetry/resources';
 import {
   BatchSpanProcessor,
@@ -24,7 +30,83 @@ import { OTLPTraceExporter } from '@opentelemetry/exporter-trace-otlp-proto';
 import type { Request, Response, NextFunction } from 'express';
 import { ExecutionEventSnapshot } from './execution-lifecycle';
 
-export type TraceContext = { traceparent: string };
+export type TraceContext = { traceparent: string; experimentId?: string };
+const experimentKey = createContextKey('documents.telemetry.experiment');
+const experimentProviders = new Map<string, TracerProvider>();
+let telemetryEndpoint = '';
+let exporterHeaders: Record<string, string> = {};
+let exporterAgentOptions: AgentOptions = {};
+type ExporterOptions = NonNullable<
+  ConstructorParameters<typeof OTLPTraceExporter>[0]
+>;
+let exporterCompression: ExporterOptions['compression'];
+
+function certificateFromEnvironment(name: string): Buffer | undefined {
+  const path =
+    process.env[`OTEL_EXPORTER_OTLP_TRACES_${name}`] ||
+    process.env[`OTEL_EXPORTER_OTLP_${name}`];
+  if (!path) return undefined;
+  try {
+    return readFileSync(path);
+  } catch {
+    console.warn('OpenTelemetry could not read an exporter certificate or key');
+    return undefined;
+  }
+}
+
+function validExperimentId(value: unknown): value is string {
+  return typeof value === 'string' && /^[A-Za-z0-9._-]{1,128}$/.test(value);
+}
+
+function tracerFor(experimentId?: string) {
+  if (!experimentId) return provider!.getTracer('documents-backend');
+  let selected = experimentProviders.get(experimentId);
+  if (!selected) {
+    const headers = Object.fromEntries(
+      Object.entries(exporterHeaders).filter(
+        ([key]) => key.toLowerCase() !== 'x-mlflow-experiment-id',
+      ),
+    );
+    selected = makeProvider({
+      ...headers,
+      'x-mlflow-experiment-id': experimentId,
+    });
+    experimentProviders.set(experimentId, selected);
+  }
+  return selected.getTracer('documents-backend');
+}
+
+function makeProvider(headers?: Record<string, string>): TracerProvider {
+  return new TracerProvider({
+    resource: resourceFromAttributes({ 'service.name': 'documents-backend' }),
+    sampler: new ParentBasedSampler({ root: new AlwaysOnSampler() }),
+    spanLimits: {
+      attributeCountLimit: 24,
+      attributeValueLengthLimit: 160,
+      eventCountLimit: 0,
+      linkCountLimit: 0,
+    },
+    spanProcessors: [
+      new BatchSpanProcessor({
+        exporter: new OTLPTraceExporter({
+          url: telemetryEndpoint,
+          timeoutMillis: 3000,
+          ...(headers
+            ? {
+                headers,
+                httpAgentOptions: exporterAgentOptions,
+                compression: exporterCompression,
+              }
+            : {}),
+        }),
+        maxQueueSize: 512,
+        maxExportBatchSize: 64,
+        scheduledDelayMillis: 1000,
+        exportTimeoutMillis: 3000,
+      }),
+    ],
+  });
+}
 let provider: TracerProvider | undefined;
 let executionsOnly = false;
 const w3c = new W3CTraceContextPropagator();
@@ -45,8 +127,8 @@ export function recordRequestArrival(request: IncomingMessage): void {
   if (provider) requestArrival.set(request, hrTime());
 }
 
-// Only fixed-size W3C identifiers cross the durable queue. Never propagate
-// baggage, tracestate, request headers, or product content as telemetry.
+// Persist the W3C trace parent and the validated experiment identifier.
+// Never propagate baggage, tracestate, arbitrary headers, or product content.
 export function safeTraceContext(value: unknown): TraceContext | null {
   const parent = (value as TraceContext)?.traceparent;
   if (
@@ -55,7 +137,10 @@ export function safeTraceContext(value: unknown): TraceContext | null {
     !/^00-(?!0{32}-)[0-9a-f]{32}-(?!0{16}-)[0-9a-f]{16}-0[01]$/.test(parent)
   )
     return null;
-  return { traceparent: parent };
+  const experimentId = (value as TraceContext)?.experimentId;
+  return validExperimentId(experimentId)
+    ? { traceparent: parent, experimentId }
+    : { traceparent: parent };
 }
 
 export function safeEndpoint(value: string): boolean {
@@ -90,11 +175,21 @@ export function configureTelemetry(): void {
 }
 
 function configureTelemetryInternal(): void {
-  if (provider || process.env.OTEL_SDK_DISABLED === 'true') return;
-  const endpoint =
-    process.env.OTEL_EXPORTER_OTLP_TRACES_ENDPOINT ||
-    process.env.OTEL_EXPORTER_OTLP_ENDPOINT?.replace(/\/$/, '') + '/v1/traces';
+  if (process.env.TELEMETRY === 'false') return;
   if (
+    provider ||
+    (process.env.TELEMETRY !== 'true' &&
+      process.env.OTEL_SDK_DISABLED === 'true')
+  )
+    return;
+  const simpleConfig = process.env.TELEMETRY === 'true';
+  const endpoint = simpleConfig
+    ? process.env.TELEMETRY_URL || ''
+    : process.env.OTEL_EXPORTER_OTLP_TRACES_ENDPOINT ||
+      process.env.OTEL_EXPORTER_OTLP_ENDPOINT?.replace(/\/$/, '') +
+        '/v1/traces';
+  if (
+    !simpleConfig &&
     !process.env.OTEL_EXPORTER_OTLP_TRACES_ENDPOINT &&
     !process.env.OTEL_EXPORTER_OTLP_ENDPOINT
   )
@@ -106,31 +201,39 @@ function configureTelemetryInternal(): void {
     !safeEndpoint(endpoint) ||
     (endpoint.startsWith('https:') &&
       process.env.NODE_TLS_REJECT_UNAUTHORIZED === '0') ||
-    (protocol && protocol !== 'http/protobuf')
+    (!simpleConfig && protocol && protocol !== 'http/protobuf')
   ) {
     console.warn('OpenTelemetry disabled: invalid endpoint or protocol');
     return;
   }
   executionsOnly = process.env.OTEL_DOCUMENTS_EXECUTIONS_ONLY === 'true';
-  provider = new TracerProvider({
-    resource: resourceFromAttributes({ 'service.name': 'documents-backend' }),
-    sampler: new ParentBasedSampler({ root: new AlwaysOnSampler() }),
-    spanLimits: {
-      attributeCountLimit: 24,
-      attributeValueLengthLimit: 160,
-      eventCountLimit: 0,
-      linkCountLimit: 0,
-    },
-    spanProcessors: [
-      new BatchSpanProcessor({
-        exporter: new OTLPTraceExporter({ url: endpoint, timeoutMillis: 3000 }),
-        maxQueueSize: 512,
-        maxExportBatchSize: 64,
-        scheduledDelayMillis: 1000,
-        exportTimeoutMillis: 3000,
-      }),
-    ],
-  });
+  if (
+    simpleConfig &&
+    !process.env.OTEL_EXPORTER_OTLP_TRACES_HEADERS &&
+    !process.env.OTEL_EXPORTER_OTLP_HEADERS
+  ) {
+    process.env.OTEL_EXPORTER_OTLP_TRACES_HEADERS = 'x-mlflow-experiment-id=0';
+  }
+  telemetryEndpoint = endpoint;
+  const compression =
+    process.env.OTEL_EXPORTER_OTLP_TRACES_COMPRESSION ||
+    process.env.OTEL_EXPORTER_OTLP_COMPRESSION;
+  exporterCompression =
+    compression === 'gzip'
+      ? (compression as ExporterOptions['compression'])
+      : undefined;
+  exporterAgentOptions = {
+    ca: certificateFromEnvironment('CERTIFICATE'),
+    cert: certificateFromEnvironment('CLIENT_CERTIFICATE'),
+    key: certificateFromEnvironment('CLIENT_KEY'),
+    keepAlive: true,
+  };
+  exporterHeaders = parseKeyPairsIntoRecord(
+    process.env.OTEL_EXPORTER_OTLP_TRACES_HEADERS ||
+      process.env.OTEL_EXPORTER_OTLP_HEADERS ||
+      '',
+  );
+  provider = makeProvider();
   trace.setGlobalTracerProvider(provider);
   context.setGlobalContextManager(
     new AsyncLocalStorageContextManager().enable(),
@@ -139,7 +242,11 @@ function configureTelemetryInternal(): void {
 }
 
 export async function shutdownTelemetry(): Promise<void> {
-  await provider?.shutdown();
+  await Promise.all([
+    provider?.shutdown(),
+    ...[...experimentProviders.values()].map((item) => item.shutdown()),
+  ]);
+  experimentProviders.clear();
 }
 
 const httpMethods = new Set([
@@ -160,7 +267,9 @@ function beginRequestSpan(inbound: InboundRequest): Span {
   const { request, response, arrivedAt, parent } = inbound;
   const method = httpMethods.has(request.method) ? request.method : '_OTHER';
   const name = method === '_OTHER' ? 'HTTP' : method;
-  const span = trace.getTracer('documents-backend').startSpan(
+  const span = tracerFor(
+    parent.getValue(experimentKey) as string | undefined,
+  ).startSpan(
     name,
     {
       kind: SpanKind.SERVER,
@@ -207,7 +316,14 @@ export function traceRequest(
   }
   const carrier =
     safeTraceContext({ traceparent: req.headers.traceparent }) ?? {};
-  const parent = propagation.extract(ROOT_CONTEXT, carrier);
+  const experiment = req.headers['x-mlflow-experiment-id'];
+  if (experiment !== undefined && !validExperimentId(experiment)) {
+    res.status(400).end();
+    return;
+  }
+  const parent = propagation
+    .extract(ROOT_CONTEXT, carrier)
+    .setValue(experimentKey, experiment);
   const inbound: InboundRequest = {
     request: req,
     response: res,
@@ -243,15 +359,18 @@ export function executionTraceContext(
     ctx = trace.setSpan(ctx, beginRequestSpan(inbound));
   }
   if (!trace.getSpanContext(ctx)) {
-    const anchor = trace
-      .getTracer('documents-backend')
-      .startSpan('Background execution context', { kind: SpanKind.INTERNAL });
+    const anchor = tracerFor(
+      ctx.getValue(experimentKey) as string | undefined,
+    ).startSpan('Background execution context', { kind: SpanKind.INTERNAL });
     ctx = trace.setSpan(ROOT_CONTEXT, anchor);
     anchor.end();
   }
   const carrier: Record<string, string> = {};
   propagation.inject(ctx, carrier);
-  return safeTraceContext(carrier);
+  return safeTraceContext({
+    ...carrier,
+    experimentId: ctx.getValue(experimentKey),
+  });
 }
 
 export function recordExecutionEvent(event: ExecutionEventSnapshot): void {
@@ -267,7 +386,7 @@ export function recordExecutionEvent(event: ExecutionEventSnapshot): void {
   const parent = carrier
     ? propagation.extract(ROOT_CONTEXT, carrier)
     : ROOT_CONTEXT;
-  const span = trace.getTracer('documents-backend').startSpan(
+  const span = tracerFor(carrier?.experimentId).startSpan(
     metadata.name,
     {
       kind: SpanKind.INTERNAL,
