@@ -4,10 +4,12 @@ import { ConfigService } from '@nestjs/config';
 import { AppModule } from './app.module';
 import * as bodyParser from 'body-parser';
 import helmet from 'helmet';
+import { recordRequestArrival } from './telemetry/telemetry';
 
 async function bootstrap() {
   const logger = new Logger('Bootstrap');
   const app = await NestFactory.create(AppModule.register());
+  app.getHttpServer().prependListener('request', recordRequestArrival);
   const configService = app.get(ConfigService);
   app.enableShutdownHooks();
 
