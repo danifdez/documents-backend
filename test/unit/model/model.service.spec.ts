@@ -348,6 +348,7 @@ describe('ModelService execution identities', () => {
             stepKind: 'code',
             work: {
               taskType: 'summarize-finalize',
+              spanName: 'Return original text',
               payload: { originalText: content },
             },
             requiredCapabilities: ['summarize-finalize'],

@@ -39,7 +39,11 @@ export function buildSummarizeWorkflowSteps(
     return [
       {
         stepKind: ExecutionStepKind.CODE,
-        work: executionTaskWork('summarize-finalize', { originalText }),
+        work: executionTaskWork(
+          'summarize-finalize',
+          { originalText },
+          'Return original text',
+        ),
         requiredCapabilities: ['summarize-finalize'],
       },
     ];
@@ -55,20 +59,19 @@ export function buildSummarizeWorkflowSteps(
     emptyInputError: 'Summarization content is empty',
     resultKey: 'summary',
     map: (content, chunkIndex) => ({
-      work: executionTaskWork('summarize-map', {
-        content,
-        chunkIndex,
-        targetLanguage,
-        sourceLanguage,
-      }),
+      work: executionTaskWork(
+        'summarize-map',
+        { content, chunkIndex, targetLanguage, sourceLanguage },
+        'Summarize text chunk',
+      ),
       requiredCapabilities: ['summarize-map'],
     }),
     compose: () => ({
-      work: executionTaskWork('summarize-compose', {
-        targetLanguage,
-        sourceLanguage,
-        maxWords,
-      }),
+      work: executionTaskWork(
+        'summarize-compose',
+        { targetLanguage, sourceLanguage, maxWords },
+        'Compose final summary',
+      ),
       requiredCapabilities: ['summarize-compose'],
     }),
   });

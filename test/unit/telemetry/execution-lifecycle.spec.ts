@@ -32,8 +32,39 @@ describe('canonical execution telemetry projection', () => {
         },
       })!;
       expect(event.attributes['execution.to']).toBe(state);
+      expect(event.name).toBe(
+        ['running', 'waiting'].includes(state)
+          ? 'Execution state changed'
+          : 'Execution lifecycle',
+      );
       expect(event.failed).toBe(state === 'failed');
       expect(event.occurredAt.getTime() - event.startedAt.getTime()).toBe(1000);
+    },
+  );
+  it.each([
+    [
+      'operation.started',
+      'Summarize text chunk',
+      'Dispatch step · Summarize text chunk',
+    ],
+    [
+      'operation.finished',
+      'Summarize text chunk',
+      'Step lifecycle · Summarize text chunk',
+    ],
+    ['operation.finished', '<private>', 'Step lifecycle · summarize-map'],
+  ])(
+    'names %s from validated step metadata',
+    (eventType, spanName, expected) => {
+      const event = executionEventMetadata({
+        traceContext: null,
+        stepWork: { taskType: 'summarize-map', spanName },
+        envelope: { eventType, occurredAt: '2026-11-14T12:00:01Z' },
+      });
+      expect(event?.name).toBe(expected);
+      expect(event?.attributes['execution.step.task_type']).toBe(
+        'summarize-map',
+      );
     },
   );
   it('keeps attempts and retryability while excluding product content and arbitrary enums', () => {

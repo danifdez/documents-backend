@@ -1,12 +1,17 @@
 import {
   context,
+  createContextKey,
+  type Context,
+  type HrTime,
+  type Span,
   propagation,
   ROOT_CONTEXT,
   SpanKind,
   SpanStatusCode,
   trace,
 } from '@opentelemetry/api';
-import { W3CTraceContextPropagator } from '@opentelemetry/core';
+import { hrTime, W3CTraceContextPropagator } from '@opentelemetry/core';
+import type { IncomingMessage } from 'node:http';
 import { resourceFromAttributes } from '@opentelemetry/resources';
 import {
   BatchSpanProcessor,
@@ -23,6 +28,22 @@ export type TraceContext = { traceparent: string };
 let provider: TracerProvider | undefined;
 let executionsOnly = false;
 const w3c = new W3CTraceContextPropagator();
+const requestArrival = new WeakMap<IncomingMessage, HrTime>();
+const inboundRequestKey = createContextKey(
+  'documents.telemetry.inbound_request',
+);
+
+interface InboundRequest {
+  request: Request;
+  response: Response;
+  parent: Context;
+  arrivedAt: HrTime;
+  span?: Span;
+}
+
+export function recordRequestArrival(request: IncomingMessage): void {
+  if (provider) requestArrival.set(request, hrTime());
+}
 
 // Only fixed-size W3C identifiers cross the durable queue. Never propagate
 // baggage, tracestate, request headers, or product content as telemetry.
@@ -121,53 +142,85 @@ export async function shutdownTelemetry(): Promise<void> {
   await provider?.shutdown();
 }
 
+const httpMethods = new Set([
+  'GET',
+  'POST',
+  'PUT',
+  'PATCH',
+  'DELETE',
+  'HEAD',
+  'OPTIONS',
+  'CONNECT',
+  'TRACE',
+  'QUERY',
+]);
+
+function beginRequestSpan(inbound: InboundRequest): Span {
+  if (inbound.span) return inbound.span;
+  const { request, response, arrivedAt, parent } = inbound;
+  const method = httpMethods.has(request.method) ? request.method : '_OTHER';
+  const name = method === '_OTHER' ? 'HTTP' : method;
+  const span = trace.getTracer('documents-backend').startSpan(
+    name,
+    {
+      kind: SpanKind.SERVER,
+      startTime: arrivedAt,
+      attributes: { 'http.request.method': method },
+    },
+    parent,
+  );
+  inbound.span = span;
+  let ended = false;
+  const end = () => {
+    if (ended) return;
+    ended = true;
+    const route = request.route?.path;
+    // Route templates are supplied by the router, never by the raw URL.
+    if (typeof route === 'string') {
+      span.setAttribute('http.route', route);
+      span.updateName(`${name} ${route}`);
+    }
+    if (response.headersSent)
+      span.setAttribute('http.response.status_code', response.statusCode);
+    if (!response.writableFinished) {
+      span.setAttribute('error.type', 'connection_closed');
+      span.setStatus({ code: SpanStatusCode.ERROR });
+    } else if (response.statusCode >= 500) {
+      span.setAttribute('error.type', String(response.statusCode));
+      span.setStatus({ code: SpanStatusCode.ERROR });
+    }
+    span.end();
+  };
+  response.once('finish', end);
+  response.once('close', end);
+  return span;
+}
+
 export function traceRequest(
   req: Request,
   res: Response,
   next: NextFunction,
 ): void {
-  // Durable execution events and model spans still share an execution context.
-  if (!provider || executionsOnly) {
+  if (!provider) {
     next();
     return;
   }
   const carrier =
     safeTraceContext({ traceparent: req.headers.traceparent }) ?? {};
   const parent = propagation.extract(ROOT_CONTEXT, carrier);
-  const method = [
-    'GET',
-    'POST',
-    'PUT',
-    'PATCH',
-    'DELETE',
-    'HEAD',
-    'OPTIONS',
-  ].includes(req.method)
-    ? req.method
-    : '_OTHER';
-  const span = trace.getTracer('documents-backend').startSpan(
-    'HTTP ' + method,
-    {
-      kind: SpanKind.SERVER,
-      attributes: { 'http.request.method': method },
-    },
+  const inbound: InboundRequest = {
+    request: req,
+    response: res,
     parent,
-  );
-  let ended = false;
-  const end = () => {
-    if (ended) return;
-    ended = true;
-    span.setAttribute('http.response.status_code', res.statusCode);
-    // Route templates contain no resource IDs, query strings, or user input.
-    if (typeof req.route?.path === 'string')
-      span.setAttribute('http.route', req.route.path);
-    if (res.statusCode >= 500 || !res.writableFinished)
-      span.setStatus({ code: SpanStatusCode.ERROR });
-    span.end();
+    arrivedAt: requestArrival.get(req) ?? hrTime(),
   };
-  res.once('finish', end);
-  res.once('close', end);
-  context.with(trace.setSpan(parent, span), next);
+  requestArrival.delete(req);
+  const requestContext = parent.setValue(inboundRequestKey, inbound);
+  // In executions-only mode, start the HTTP span only if this request creates work.
+  const active = executionsOnly
+    ? requestContext
+    : trace.setSpan(requestContext, beginRequestSpan(inbound));
+  context.with(active, next);
 }
 
 export function isTelemetryEnabled(): boolean {
@@ -181,10 +234,18 @@ export function executionTraceContext(
   const parent = safeTraceContext(inherited);
   if (parent) return parent;
   let ctx = context.active();
+  const inbound = ctx.getValue(inboundRequestKey) as InboundRequest | undefined;
+  if (
+    inbound &&
+    !inbound.response.writableEnded &&
+    !inbound.response.destroyed
+  ) {
+    ctx = trace.setSpan(ctx, beginRequestSpan(inbound));
+  }
   if (!trace.getSpanContext(ctx)) {
     const anchor = trace
       .getTracer('documents-backend')
-      .startSpan('documents.background');
+      .startSpan('Background execution context', { kind: SpanKind.INTERNAL });
     ctx = trace.setSpan(ROOT_CONTEXT, anchor);
     anchor.end();
   }
@@ -198,7 +259,8 @@ export function recordExecutionEvent(event: ExecutionEventSnapshot): void {
   const metadata = event.metadata;
   if (
     !metadata ||
-    (executionsOnly && metadata.name === 'documents.artifact.expired')
+    (executionsOnly &&
+      metadata.attributes['execution.event.type'] === 'artifact.expired')
   )
     return;
   const carrier = safeTraceContext(event.traceContext);
@@ -208,6 +270,7 @@ export function recordExecutionEvent(event: ExecutionEventSnapshot): void {
   const span = trace.getTracer('documents-backend').startSpan(
     metadata.name,
     {
+      kind: SpanKind.INTERNAL,
       attributes: metadata.attributes,
       startTime: metadata.startedAt,
     },

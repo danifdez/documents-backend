@@ -464,6 +464,7 @@ export type ExecutionTaskWork<
       [key: string]: unknown;
       taskType: TTaskType;
       payload: ExecutionTaskPayload<TTaskType>;
+      spanName?: string;
       agentName?: string;
       agentLoop?: AgentInferenceCoordination;
     }
@@ -472,6 +473,7 @@ export type ExecutionTaskWork<
 export interface ToolExecutionStepWork {
   [key: string]: unknown;
   taskType: string;
+  spanName?: string;
   toolPlan: ToolPlanContract;
   payload?: never;
 }
@@ -481,8 +483,13 @@ export type ExecutionStepWork = ExecutionTaskWork | ToolExecutionStepWork;
 export function executionTaskWork<TTaskType extends ExecutionTaskType>(
   taskType: TTaskType,
   payload: ExecutionTaskPayload<TTaskType>,
+  spanName?: string,
 ): ExecutionTaskWork<TTaskType> {
-  return { taskType, payload } as ExecutionTaskWork<TTaskType>;
+  return {
+    taskType,
+    payload,
+    ...(spanName ? { spanName } : {}),
+  } as ExecutionTaskWork<TTaskType>;
 }
 
 export type ChatCreationPayloadByKind = {

@@ -71,6 +71,7 @@ describe('compound model workflows', () => {
     );
 
     expect(maps).toHaveLength(1);
+    expect(maps[0].work.spanName).toBe('Summarize text chunk');
     expect(compositions).toHaveLength(1);
     expect(compositions[0]).toEqual(
       expect.objectContaining({
@@ -79,6 +80,7 @@ describe('compound model workflows', () => {
         requiredCapabilities: ['summarize-compose'],
         work: expect.objectContaining({
           taskType: 'summarize-compose',
+          spanName: 'Compose final summary',
           payload: expect.objectContaining({ targetLanguage: 'es' }),
           coordination: expect.objectContaining({
             mapStepIds: maps.map((step) => step.stepId),

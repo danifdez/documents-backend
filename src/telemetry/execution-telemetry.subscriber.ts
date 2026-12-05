@@ -9,6 +9,7 @@ import {
 import { EXECUTION_UUID_PATTERN } from '../execution/execution.constants';
 import { ExecutionEntity } from '../execution/execution.entity';
 import { ExecutionEventEntity } from '../execution/execution-event.entity';
+import { ExecutionStepEntity } from '../execution/execution-step.entity';
 import {
   ExecutionEventSnapshot,
   executionEventMetadata,
@@ -50,6 +51,7 @@ export class ExecutionTelemetrySubscriber implements ExecutionEventSubscriber {
             traceContext: true,
             createdAt: true,
             parentExecutionId: true,
+            taskType: true,
           },
         });
       if (!execution) return;
@@ -58,12 +60,30 @@ export class ExecutionTelemetrySubscriber implements ExecutionEventSubscriber {
         row,
         execution.createdAt,
       );
+      const stepId = row.envelope.stepId;
+      const step =
+        typeof stepId === 'string' &&
+        EXECUTION_UUID_PATTERN.test(stepId) &&
+        (row.eventType === 'operation.started' ||
+          row.eventType === 'operation.finished')
+          ? await event.manager.getRepository(ExecutionStepEntity).findOne({
+              where: { stepId, executionId: row.executionId },
+              select: { work: true },
+            })
+          : null;
       const metadata = executionEventMetadata({
         envelope: row.envelope,
         traceContext: null,
         startedAt,
+        stepWork: step?.work,
       });
       if (!metadata) return;
+      if (
+        typeof execution.taskType === 'string' &&
+        /^[a-z][a-z0-9._-]{0,79}$/.test(execution.taskType)
+      ) {
+        metadata.attributes['execution.task.type'] = execution.taskType;
+      }
       if (
         typeof execution.parentExecutionId === 'string' &&
         EXECUTION_UUID_PATTERN.test(execution.parentExecutionId)

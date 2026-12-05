@@ -9,13 +9,30 @@ export interface CommittedExecutionEvent {
   envelope: Record<string, unknown>;
   traceContext: unknown;
   startedAt?: Date;
+  stepWork?: Record<string, unknown>;
 }
 
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const stepTypePattern = /^[a-z][a-z0-9._-]{0,79}$/;
+const stepNamePattern = /^[A-Za-z][A-Za-z0-9 ._-]{0,79}$/;
 const states = new Set<string>([
   ...Object.values(ExecutionStatus),
   ...Object.values(ExecutionOperationStatus),
 ]);
+const eventSpanNames: Record<string, string> = {
+  'execution.created': 'Execution created',
+  'execution.state_changed': 'Execution state changed',
+  'operation.started': 'Dispatch step',
+  'operation.finished': 'Step lifecycle',
+  'message.recorded': 'Message recorded',
+  'source.observed': 'Source observed',
+  'source.withdrawn': 'Source withdrawn',
+  'artifact.withdrawn': 'Artifact withdrawn',
+  'artifact.expired': 'Artifact expired',
+  'progress.reported': 'Progress reported',
+  'confirmation.requested': 'Confirmation requested',
+  'confirmation.decided': 'Confirmation decided',
+};
 
 // This is a stateless projection of the existing event contract, not another
 // execution tracker. Never export the event envelope or any free-text field.
@@ -41,24 +58,32 @@ export function executionEventMetadata(event: CommittedExecutionEvent): {
     event.startedAt <= occurredAt
       ? event.startedAt
       : occurredAt;
-  return {
-    name: eventSpanName(type, payload),
-    attributes: eventAttributes(data, type, payload),
-    occurredAt,
-    startedAt,
-    failed: payload.to === 'failed' || payload.status === 'failed',
-  };
-}
-
-function eventSpanName(type: string, payload: Record<string, unknown>): string {
-  if (type === 'operation.finished') return 'documents.operation';
+  const attributes = eventAttributes(data, type, payload);
+  let name = eventSpanNames[type] ?? type;
   if (
     type === 'execution.state_changed' &&
     ['completed', 'failed', 'cancelled'].includes(readString(payload.to))
   ) {
-    return 'documents.execution';
+    name = 'Execution lifecycle';
   }
-  return 'documents.' + type;
+  if (type === 'operation.started' || type === 'operation.finished') {
+    const taskType = readString(event.stepWork?.taskType);
+    const spanName = readString(event.stepWork?.spanName);
+    if (stepTypePattern.test(taskType)) {
+      attributes['execution.step.task_type'] = taskType;
+    }
+    const stepName = stepNamePattern.test(spanName)
+      ? spanName
+      : attributes['execution.step.task_type'];
+    if (stepName) name = `${name} · ${stepName}`;
+  }
+  return {
+    name,
+    attributes,
+    occurredAt,
+    startedAt,
+    failed: payload.to === 'failed' || payload.status === 'failed',
+  };
 }
 
 function eventAttributes(

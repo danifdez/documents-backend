@@ -1,35 +1,42 @@
 import { strict as assert } from 'assert';
-import { Controller, Post, INestApplication } from '@nestjs/common';
+import { Controller, Get, Post, Res, INestApplication } from '@nestjs/common';
 import { Test } from '@nestjs/testing';
 import { createServer } from 'http';
 import { AddressInfo } from 'net';
+import type { Response } from 'express';
 import { TelemetryModule } from '../../src/telemetry/telemetry.module';
+import { executionEventMetadata } from '../../src/telemetry/execution-lifecycle';
 import {
   executionTraceContext,
   recordExecutionEvent,
+  recordRequestArrival,
 } from '../../src/telemetry/telemetry';
 
 @Controller('probe')
 class ProbeController {
+  @Post('interrupted')
+  interrupted(@Res() response: Response) {
+    executionTraceContext();
+    response.destroy();
+  }
+
+  @Get('read-only')
+  readOnly() {
+    return { ok: true };
+  }
+
   @Post()
   async probe() {
     await Promise.resolve();
     const traceContext = executionTraceContext();
-    const occurredAt = new Date();
-    for (const name of [
-      'documents.execution.created',
-      'documents.artifact.expired',
-    ]) {
-      recordExecutionEvent({
+    const occurredAt = new Date().toISOString();
+    for (const eventType of ['execution.created', 'artifact.expired']) {
+      const metadata = executionEventMetadata({
         traceContext,
-        metadata: {
-          name,
-          occurredAt,
-          startedAt: occurredAt,
-          attributes: {},
-          failed: false,
-        },
+        envelope: { eventType, occurredAt },
       });
+      assert.ok(metadata);
+      recordExecutionEvent({ traceContext, metadata });
     }
     return traceContext;
   }
@@ -71,7 +78,13 @@ async function main(): Promise<void> {
       shutdownCalls++;
       await shutdown();
     };
+    app.getHttpServer().prependListener('request', recordRequestArrival);
     await app.listen(0, '127.0.0.1');
+    const readOnly = await fetch(`${await app.getUrl()}/probe/read-only`);
+    assert.equal(readOnly.status, 200);
+    await assert.rejects(
+      fetch((await app.getUrl()) + '/probe/interrupted', { method: 'POST' }),
+    );
     const roots = [
       '0123456789abcdef0123456789abcdef',
       'fedcba9876543210fedcba9876543210',
@@ -93,28 +106,22 @@ async function main(): Promise<void> {
       }),
     );
     const traceIds = saved.map((item) => item.traceparent.slice(3, 35));
-    if (executionsOnly) {
-      assert.equal(new Set(traceIds).size, roots.length);
-    } else {
-      assert.deepEqual(traceIds, roots);
-    }
+    assert.deepEqual(traceIds, roots);
     await app.close();
     app = undefined;
     assert.ok(shutdownCalls > 0);
     const wire = Buffer.concat(chunks);
     assert.ok(wire.length > 0);
     assert.equal(wire.includes(Buffer.from('PRIVATE_REQUEST_SECRET')), false);
-    assert.equal(wire.includes(Buffer.from('HTTP POST')), !executionsOnly);
+    assert.equal(wire.includes(Buffer.from('POST /probe')), true);
+    assert.equal(wire.includes(Buffer.from('connection_closed')), true);
     assert.equal(
-      wire.includes(Buffer.from('documents.background')),
-      executionsOnly,
+      wire.includes(Buffer.from('GET /probe/read-only')),
+      !executionsOnly,
     );
+    assert.equal(wire.includes(Buffer.from('Execution created')), true);
     assert.equal(
-      wire.includes(Buffer.from('documents.execution.created')),
-      true,
-    );
-    assert.equal(
-      wire.includes(Buffer.from('documents.artifact.expired')),
+      wire.includes(Buffer.from('Artifact expired')),
       !executionsOnly,
     );
     console.log(
