@@ -262,6 +262,22 @@ const httpMethods = new Set([
   'QUERY',
 ]);
 
+function revisionAttributes(parent: Context): Record<string, string> {
+  const branch = process.env.TRAINER_GIT_BRANCH;
+  const commit = process.env.TRAINER_GIT_COMMIT;
+  const isRoot = !trace.getSpanContext(parent);
+  const attributes: Record<string, string> = {};
+  if (branch) {
+    attributes['git.branch'] = branch;
+    if (isRoot) attributes['mlflow.traceTag.git.branch'] = branch;
+  }
+  if (commit) {
+    attributes['git.commit'] = commit;
+    if (isRoot) attributes['mlflow.traceTag.git.commit'] = commit;
+  }
+  return attributes;
+}
+
 function beginRequestSpan(inbound: InboundRequest): Span {
   if (inbound.span) return inbound.span;
   const { request, response, arrivedAt, parent } = inbound;
@@ -274,7 +290,10 @@ function beginRequestSpan(inbound: InboundRequest): Span {
     {
       kind: SpanKind.SERVER,
       startTime: arrivedAt,
-      attributes: { 'http.request.method': method },
+      attributes: {
+        ...revisionAttributes(parent),
+        'http.request.method': method,
+      },
     },
     parent,
   );
@@ -361,7 +380,14 @@ export function executionTraceContext(
   if (!trace.getSpanContext(ctx)) {
     const anchor = tracerFor(
       ctx.getValue(experimentKey) as string | undefined,
-    ).startSpan('Background execution context', { kind: SpanKind.INTERNAL });
+    ).startSpan(
+      'Background execution context',
+      {
+        kind: SpanKind.INTERNAL,
+        attributes: revisionAttributes(ctx),
+      },
+      ctx,
+    );
     ctx = trace.setSpan(ROOT_CONTEXT, anchor);
     anchor.end();
   }
@@ -390,7 +416,7 @@ export function recordExecutionEvent(event: ExecutionEventSnapshot): void {
     metadata.name,
     {
       kind: SpanKind.INTERNAL,
-      attributes: metadata.attributes,
+      attributes: { ...revisionAttributes(parent), ...metadata.attributes },
       startTime: metadata.startedAt,
     },
     parent,
