@@ -366,6 +366,54 @@ describe('BibliographyService', () => {
       expect(result).toContain('year = {2025}');
     });
 
+    it('exports authors and editors in role order without changing their names', async () => {
+      const entry = buildBibliographyEntry({
+        creators: [
+          { creatorType: 'editor', lastName: 'Jones' },
+          {
+            creatorType: 'author',
+            name: 'Research Group',
+            lastName: 'Ignored',
+            firstName: 'Also ignored',
+          },
+          { creatorType: 'translator', name: 'Not exported' },
+          { creatorType: 'author' },
+          { creatorType: 'editor', name: 'Editorial Board' },
+          {
+            creatorType: 'author',
+            name: '',
+            lastName: 'Doe',
+            firstName: 'Jane',
+          },
+        ],
+      });
+      repo.createQueryBuilder().getMany.mockResolvedValue([entry]);
+
+      expect(await service.exportBibTeX(1)).toBe(
+        [
+          '@article{test2025,',
+          '  title = {Test Article},',
+          '  author = {Research Group and  and Doe, Jane},',
+          '  editor = {Jones and Editorial Board},',
+          '  year = {2025},',
+          '}',
+        ].join('\n'),
+      );
+    });
+
+    it.each([
+      { creators: null },
+      { creators: [] },
+      { creators: [{ creatorType: 'editor', name: '' }] },
+    ])('omits empty creator fields for $creators', async ({ creators }) => {
+      const entry = buildBibliographyEntry({ creators });
+      repo.createQueryBuilder().getMany.mockResolvedValue([entry]);
+
+      expect(await service.exportBibTeX(1)).toBe(
+        '@article{test2025,\n  title = {Test Article},\n  year = {2025},\n}',
+      );
+    });
+
     it('should filter by specific ids when provided', async () => {
       const qb = repo.createQueryBuilder();
       qb.getMany.mockResolvedValue([]);

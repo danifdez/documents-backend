@@ -455,35 +455,8 @@ export class BibliographyService {
 
     addField('title', entry.title);
 
-    // Authors (creatorType = 'author')
-    const authors = (entry.creators ?? []).filter(
-      (c) => c.creatorType === 'author',
-    );
-    if (authors.length > 0) {
-      const authorStr = authors
-        .map((c) => {
-          if (c.name) return c.name;
-          if (c.firstName) return `${c.lastName}, ${c.firstName}`;
-          return c.lastName ?? '';
-        })
-        .join(' and ');
-      addField('author', authorStr);
-    }
-
-    // Editors
-    const editors = (entry.creators ?? []).filter(
-      (c) => c.creatorType === 'editor',
-    );
-    if (editors.length > 0) {
-      const editorStr = editors
-        .map((c) => {
-          if (c.name) return c.name;
-          if (c.firstName) return `${c.lastName}, ${c.firstName}`;
-          return c.lastName ?? '';
-        })
-        .join(' and ');
-      addField('editor', editorStr);
-    }
+    addField('author', this.formatBibTeXCreators(entry, 'author'));
+    addField('editor', this.formatBibTeXCreators(entry, 'editor'));
 
     addField('year', entry.year);
     addField('journal', entry.journal);
@@ -523,6 +496,20 @@ export class BibliographyService {
 
     lines.push('}');
     return lines.join('\n');
+  }
+
+  private formatBibTeXCreators(
+    entry: BibliographyEntryEntity,
+    creatorType: 'author' | 'editor',
+  ): string {
+    return (entry.creators ?? [])
+      .filter((c) => c.creatorType === creatorType)
+      .map((c) => {
+        if (c.name) return c.name;
+        if (c.firstName) return `${c.lastName}, ${c.firstName}`;
+        return c.lastName ?? '';
+      })
+      .join(' and ');
   }
 
   private generateCiteKey(
