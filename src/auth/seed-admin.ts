@@ -28,8 +28,8 @@ const ALL_PERMISSIONS: Record<string, boolean> = {
   'user-management': true,
 };
 
-async function seedAdmin() {
-  const dataSource = new DataSource({
+function createSeedDataSource() {
+  return new DataSource({
     type: 'postgres',
     host: process.env.POSTGRES_HOST ?? 'localhost',
     port: Number(process.env.POSTGRES_PORT ?? 5432),
@@ -37,6 +37,10 @@ async function seedAdmin() {
     password: process.env.POSTGRES_PASSWORD ?? 'example',
     database: process.env.POSTGRES_DB ?? 'documents',
   });
+}
+
+async function seedAdmin() {
+  const dataSource = createSeedDataSource();
 
   await dataSource.initialize();
 
