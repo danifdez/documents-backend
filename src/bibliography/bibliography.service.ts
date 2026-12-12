@@ -48,6 +48,12 @@ const BIBTEX_TO_ITEM_TYPE: Record<string, string> = {
   misc: 'misc',
 };
 
+interface ParsedBibTeXEntry {
+  type: string;
+  key: string;
+  fields: Record<string, string>;
+}
+
 @Injectable()
 export class BibliographyService {
   constructor(
@@ -229,97 +235,127 @@ export class BibliographyService {
     projectId?: number,
   ): Promise<BibliographyEntryEntity[]> {
     const parsed = this.parseBibTeX(bibtex);
-    const entries = parsed.map((item) => {
-      const creators: BibliographyCreator[] = [];
-      if (item.fields.author) {
-        item.fields.author.split(' and ').forEach((a) => {
-          const trimmed = a.trim();
-          const parts = trimmed.split(',');
-          if (parts.length >= 2) {
-            creators.push({
-              creatorType: 'author',
-              lastName: parts[0].trim(),
-              firstName: parts[1].trim(),
-            });
-          } else {
-            const words = trimmed.split(' ');
-            creators.push({
-              creatorType: 'author',
-              lastName: words.at(-1),
-              firstName: words.slice(0, -1).join(' '),
-            });
-          }
-        });
-      }
-      if (item.fields.editor) {
-        item.fields.editor.split(' and ').forEach((a) => {
-          const trimmed = a.trim();
-          const parts = trimmed.split(',');
-          if (parts.length >= 2) {
-            creators.push({
-              creatorType: 'editor',
-              lastName: parts[0].trim(),
-              firstName: parts[1].trim(),
-            });
-          } else {
-            const words = trimmed.split(' ');
-            creators.push({
-              creatorType: 'editor',
-              lastName: words.at(-1),
-              firstName: words.slice(0, -1).join(' '),
-            });
-          }
-        });
-      }
-
-      const itemType = BIBTEX_TO_ITEM_TYPE[item.type] ?? 'misc';
-
-      const isThesis = itemType === 'thesis';
-      const isReport = itemType === 'report';
-
-      const entry = this.repository.create({
-        entryType: itemType,
-        citeKey: item.key,
-        title: item.fields.title ?? null,
-        creators: creators.length > 0 ? creators : null,
-        year: item.fields.year ?? null,
-        abstract: item.fields.abstract ?? null,
-        journal: item.fields.journal ?? null,
-        journalAbbreviation:
-          item.fields.journalabbreviation ?? item.fields.journalabbrev ?? null,
-        booktitle: item.fields.booktitle ?? null,
-        // 'number' in BibTeX means issue for articles, report-number for techreports
-        number:
-          (!isReport ? (item.fields.number ?? item.fields.issue) : null) ??
-          null,
-        volume: item.fields.volume ?? null,
-        pages: item.fields.pages ?? null,
-        publisher: item.fields.publisher ?? null,
-        place: item.fields.address ?? item.fields.location ?? null,
-        edition: item.fields.edition ?? null,
-        series: item.fields.series ?? null,
-        seriesNumber: item.fields.seriesnumber ?? null,
-        url: item.fields.url ?? null,
-        doi: item.fields.doi ?? null,
-        isbn: item.fields.isbn ?? null,
-        issn: item.fields.issn ?? null,
-        language: item.fields.language ?? null,
-        note: item.fields.note ?? null,
-        // thesis: school → university; report: institution stays in institution
-        institution: isReport ? (item.fields.institution ?? null) : null,
-        university: isThesis
-          ? (item.fields.school ?? item.fields.institution ?? null)
-          : null,
-        thesisType: isThesis ? (item.fields.type ?? null) : null,
-        reportNumber: isReport ? (item.fields.number ?? null) : null,
-        reportType: isReport ? (item.fields.type ?? null) : null,
-        conferenceName: item.fields.organization ?? null,
-        extra: item.fields.annote ?? null,
-        project: projectId ? ({ id: projectId } as any) : null,
-      });
-      return entry;
-    });
+    const entries = parsed.map((item) => this.toBibTeXEntry(item, projectId));
     return await this.repository.save(entries);
+  }
+
+  private toBibTeXEntry(
+    item: ParsedBibTeXEntry,
+    projectId?: number,
+  ): BibliographyEntryEntity {
+    const { fields } = item;
+    const creators = [
+      ...this.parseBibTeXCreators(fields.author, 'author'),
+      ...this.parseBibTeXCreators(fields.editor, 'editor'),
+    ];
+    const itemType = BIBTEX_TO_ITEM_TYPE[item.type] ?? 'misc';
+    const {
+      title = null,
+      year = null,
+      abstract = null,
+      journal = null,
+      booktitle = null,
+      volume = null,
+      pages = null,
+      publisher = null,
+      edition = null,
+      series = null,
+      seriesnumber: seriesNumber = null,
+      url = null,
+      doi = null,
+      isbn = null,
+      issn = null,
+      language = null,
+      note = null,
+      organization: conferenceName = null,
+      annote: extra = null,
+    } = fields;
+
+    return this.repository.create({
+      entryType: itemType,
+      citeKey: item.key,
+      title,
+      creators: creators.length > 0 ? creators : null,
+      year,
+      abstract,
+      journal,
+      journalAbbreviation:
+        fields.journalabbreviation ?? fields.journalabbrev ?? null,
+      booktitle,
+      volume,
+      pages,
+      publisher,
+      place: fields.address ?? fields.location ?? null,
+      edition,
+      series,
+      seriesNumber,
+      url,
+      doi,
+      isbn,
+      issn,
+      language,
+      note,
+      ...this.bibTeXTypeFields(itemType, fields),
+      conferenceName,
+      extra,
+      project: projectId ? ({ id: projectId } as any) : null,
+    });
+  }
+
+  private parseBibTeXCreators(
+    names: string | undefined,
+    creatorType: BibliographyCreator['creatorType'],
+  ): BibliographyCreator[] {
+    if (!names) return [];
+
+    const creators: BibliographyCreator[] = [];
+    for (const name of names.split(' and ')) {
+      const trimmed = name.trim();
+      const parts = trimmed.split(',');
+      if (parts.length >= 2) {
+        creators.push({
+          creatorType,
+          lastName: parts[0].trim(),
+          firstName: parts[1].trim(),
+        });
+      } else {
+        const words = trimmed.split(' ');
+        creators.push({
+          creatorType,
+          lastName: words.at(-1),
+          firstName: words.slice(0, -1).join(' '),
+        });
+      }
+    }
+    return creators;
+  }
+
+  private bibTeXTypeFields(
+    itemType: string,
+    fields: ParsedBibTeXEntry['fields'],
+  ) {
+    const { institution = null, type = null } = fields;
+    // 'number' is a report number for techreports, not a journal issue.
+    if (itemType === 'report') {
+      return {
+        number: null,
+        institution,
+        university: null,
+        thesisType: null,
+        reportNumber: fields.number ?? null,
+        reportType: type,
+      };
+    }
+
+    const isThesis = itemType === 'thesis';
+    return {
+      number: fields.number ?? fields.issue ?? null,
+      institution: null,
+      university: isThesis ? (fields.school ?? institution) : null,
+      thesisType: isThesis ? type : null,
+      reportNumber: null,
+      reportType: null,
+    };
   }
 
   async exportBibTeX(projectId?: number, ids?: number[]): Promise<string> {
@@ -341,14 +377,8 @@ export class BibliographyService {
 
   // --- BibTeX parsing (simple, covers common cases) ---
 
-  private parseBibTeX(
-    bibtex: string,
-  ): Array<{ type: string; key: string; fields: Record<string, string> }> {
-    const results: Array<{
-      type: string;
-      key: string;
-      fields: Record<string, string>;
-    }> = [];
+  private parseBibTeX(bibtex: string): ParsedBibTeXEntry[] {
+    const results: ParsedBibTeXEntry[] = [];
     const entryRegex = /@(\w+)\s*\{([^,]+),([^@]*)\}/gs;
     let match: RegExpExecArray | null;
 

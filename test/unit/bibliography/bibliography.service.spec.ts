@@ -236,6 +236,95 @@ describe('BibliographyService', () => {
       expect(repo.create).toHaveBeenCalledTimes(2);
     });
 
+    it('saves authors before editors and preserves name formats and entry order', async () => {
+      const bibtex = `@article{with-creators,
+  author = {Doe, John and Jane Mary Smith},
+  editor = {Brown, Sam and Alex Taylor},
+}
+@book{without-creators, title = {Book},}`;
+      repo.create.mockImplementation((data) => data as BibliographyEntryEntity);
+      repo.save.mockImplementation(async (entries) => entries);
+
+      const result = await service.importBibTeX(bibtex, 7);
+
+      expect(repo.save).toHaveBeenCalledTimes(1);
+      expect(repo.save).toHaveBeenCalledWith([
+        expect.objectContaining({
+          citeKey: 'with-creators',
+          project: { id: 7 },
+          creators: [
+            { creatorType: 'author', firstName: 'John', lastName: 'Doe' },
+            {
+              creatorType: 'author',
+              firstName: 'Jane Mary',
+              lastName: 'Smith',
+            },
+            { creatorType: 'editor', firstName: 'Sam', lastName: 'Brown' },
+            { creatorType: 'editor', firstName: 'Alex', lastName: 'Taylor' },
+          ],
+        }),
+        expect.objectContaining({
+          citeKey: 'without-creators',
+          creators: null,
+        }),
+      ]);
+      expect(result).toBe(repo.save.mock.calls[0][0]);
+    });
+
+    it('preserves field precedence and type-specific mappings', async () => {
+      const bibtex = `@article{primary, number = {7}, issue = {8},
+  address = {Main City}, location = {Other City},
+  journalabbreviation = {Long Key}, journalabbrev = {Short Key},}
+@article{fallback, issue = {8}, location = {Other City}, journalabbrev = {Short Key},}
+@phdthesis{thesis, school = {School}, institution = {Institute}, type = {Doctorate},}
+@mastersthesis{thesis-fallback, institution = {Institute},}
+@techreport{report, number = {R-9}, issue = {ignored}, institution = {Lab},
+  school = {Ignored School}, type = {Technical},}`;
+      repo.create.mockImplementation((data) => data as BibliographyEntryEntity);
+      repo.save.mockResolvedValue([]);
+
+      await service.importBibTeX(bibtex);
+
+      expect(repo.save).toHaveBeenCalledWith([
+        expect.objectContaining({
+          citeKey: 'primary',
+          number: '7',
+          place: 'Main City',
+          journalAbbreviation: 'Long Key',
+          reportNumber: null,
+          project: null,
+        }),
+        expect.objectContaining({
+          citeKey: 'fallback',
+          number: '8',
+          place: 'Other City',
+          journalAbbreviation: 'Short Key',
+        }),
+        expect.objectContaining({
+          citeKey: 'thesis',
+          university: 'School',
+          institution: null,
+          thesisType: 'Doctorate',
+          reportType: null,
+        }),
+        expect.objectContaining({
+          citeKey: 'thesis-fallback',
+          university: 'Institute',
+          institution: null,
+          thesisType: null,
+        }),
+        expect.objectContaining({
+          citeKey: 'report',
+          number: null,
+          reportNumber: 'R-9',
+          reportType: 'Technical',
+          institution: 'Lab',
+          university: null,
+          thesisType: null,
+        }),
+      ]);
+    });
+
     it('should map thesis type correctly', async () => {
       const bibtex = `@phdthesis{smith2024,
   title = {My Thesis},
