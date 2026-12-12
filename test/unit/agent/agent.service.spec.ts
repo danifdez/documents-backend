@@ -163,58 +163,87 @@ describe('AgentService', () => {
       expect(updated.expiresAt).toBeNull();
     });
 
-    it('pinned true → false sets expiresAt to now + 1 day (grace)', async () => {
+    it('pinned true → false saves an expiry exactly one grace period later', async () => {
       const a = await service.create({ name: 'A', pinned: true }, 'standalone');
-      const before = Date.now();
-      const updated = await service.update(
-        a.id,
-        { pinned: false },
-        'standalone',
-      );
-      const after = Date.now();
-      expect(updated.pinned).toBe(false);
-      expect(updated.expiresAt).not.toBeNull();
-      const ts = (updated.expiresAt as Date).getTime();
-      expect(ts).toBeGreaterThanOrEqual(
-        before + AGENT_UNFAVORITE_GRACE_MS - ALMOST,
-      );
-      expect(ts).toBeLessThanOrEqual(
-        after + AGENT_UNFAVORITE_GRACE_MS + ALMOST,
-      );
+      const now = 1_800_000_000_000;
+      const clock = jest.spyOn(Date, 'now').mockReturnValue(now);
+      agentRepo.save.mockClear();
+      try {
+        const updated = await service.update(
+          a.id,
+          { pinned: false },
+          'standalone',
+        );
+        const expiry = new Date(now + AGENT_UNFAVORITE_GRACE_MS);
+        expect(updated.pinned).toBe(false);
+        expect(updated.expiresAt).toEqual(expiry);
+        expect(agentRepo.save).toHaveBeenCalledTimes(1);
+        expect(agentRepo.save).toHaveBeenCalledWith(
+          expect.objectContaining({
+            id: a.id,
+            pinned: false,
+            expiresAt: expiry,
+          }),
+        );
+      } finally {
+        clock.mockRestore();
+      }
     });
 
-    it('does not touch expiresAt when pinned is unchanged', async () => {
+    it('preserves pinning and expiry when only the name is sent', async () => {
       const a = await service.create({ name: 'A' }, 'standalone');
-      const originalExpiresAt = (a.expiresAt as Date).getTime();
-      await new Promise((r) => setTimeout(r, 10));
+      const originalExpiry = new Date(1);
+      a.expiresAt = originalExpiry;
       const updated = await service.update(
         a.id,
         { name: 'A-renamed' },
         'standalone',
       );
-      expect((updated.expiresAt as Date).getTime()).toBe(originalExpiresAt);
+      expect(updated.pinned).toBe(false);
+      expect(updated.expiresAt).toEqual(originalExpiry);
       expect(updated.name).toBe('A-renamed');
+      expect(indexedFileService.clearAllForOwner).not.toHaveBeenCalled();
     });
 
-    it('clears indexed files when folderScope changes', async () => {
-      // Plant a row directly to skip folder-scope validation in create().
-      agentRepo.store.set(1, {
-        id: 1,
-        name: 'A',
-        folderScope: null,
-        pinned: false,
-        lastSeenAt: null,
-        expiresAt: new Date(),
-        systemPrompt: null,
-        icon: null,
-        sub: null,
-        ownerPrincipal: 'standalone',
-      });
-      // Force folderScope change via direct path bypass: pass null which
-      // resolveFolderScope normalises to null without touching disk.
-      await service.update(1, { folderScope: null as any }, 'standalone');
-      // No-op (null → null doesn't differ); clearAllForOwner shouldn't fire.
+    it.each([false, true])(
+      'preserves expiry when pinned is already %s',
+      async (pinned) => {
+        const a = await service.create({ name: 'A', pinned }, 'standalone');
+        const originalExpiry = pinned ? null : new Date(1);
+        a.expiresAt = originalExpiry;
+        const updated = await service.update(a.id, { pinned }, 'standalone');
+        expect(updated.pinned).toBe(pinned);
+        expect(updated.expiresAt).toEqual(originalExpiry);
+      },
+    );
+
+    it('does not clear indexed files when folderScope stays the same', async () => {
+      const a = await service.create({ name: 'A' }, 'standalone');
+      await service.update(a.id, { folderScope: null }, 'standalone');
       expect(indexedFileService.clearAllForOwner).not.toHaveBeenCalled();
+    });
+
+    it('clears indexed files only after saving a changed folderScope', async () => {
+      const a = await service.create({ name: 'A' }, 'standalone');
+      a.folderScope = '/previous-scope';
+      const saving = Promise.withResolvers<AgentEntity>();
+      const enteredSave = Promise.withResolvers<AgentEntity>();
+      agentRepo.save.mockImplementationOnce((agent: AgentEntity) => {
+        enteredSave.resolve(agent);
+        return saving.promise;
+      });
+      const update = service.update(a.id, { folderScope: null }, 'standalone');
+      const pendingAgent = await Promise.race([enteredSave.promise, update]);
+      expect(agentRepo.save).toHaveBeenLastCalledWith(pendingAgent);
+      expect(pendingAgent.folderScope).toBeNull();
+      expect(indexedFileService.clearAllForOwner).not.toHaveBeenCalled();
+      saving.resolve(pendingAgent);
+      await expect(update).resolves.toBe(pendingAgent);
+      expect(indexedFileService.clearAllForOwner).toHaveBeenCalledTimes(1);
+      expect(indexedFileService.clearAllForOwner).toHaveBeenCalledWith({
+        ownerType: 'agent',
+        ownerId: a.id,
+      });
     });
   });
 

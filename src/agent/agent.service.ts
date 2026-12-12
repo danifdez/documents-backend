@@ -103,14 +103,7 @@ export class AgentService {
     if (dto.icon !== undefined) a.icon = dto.icon;
     if (dto.sub !== undefined) a.sub = dto.sub;
 
-    if (dto.pinned !== undefined && dto.pinned !== previousPinned) {
-      a.pinned = dto.pinned;
-      if (dto.pinned === true) {
-        a.expiresAt = null;
-      } else {
-        a.expiresAt = new Date(Date.now() + AGENT_UNFAVORITE_GRACE_MS);
-      }
-    }
+    this.applyPinnedChange(a, dto.pinned, previousPinned);
 
     const saved = await this.agentRepo.save(a);
 
@@ -131,6 +124,21 @@ export class AgentService {
     }
 
     return saved;
+  }
+
+  private applyPinnedChange(
+    a: AgentEntity,
+    pinned: UpdateAgentDto['pinned'],
+    previousPinned: AgentEntity['pinned'],
+  ): void {
+    if (pinned !== undefined && pinned !== previousPinned) {
+      a.pinned = pinned;
+      if (pinned === true) {
+        a.expiresAt = null;
+      } else {
+        a.expiresAt = new Date(Date.now() + AGENT_UNFAVORITE_GRACE_MS);
+      }
+    }
   }
 
   async remove(id: number, ownerPrincipal: string): Promise<void> {
