@@ -73,6 +73,85 @@ describe('AuthService', () => {
     });
   });
 
+  describe('authenticateAccessToken', () => {
+    const expiresAt = 2_000_000;
+    const user = buildUser({ id: 1, username: 'testuser', active: true });
+    const claims = {
+      sub: user.id,
+      username: user.username,
+      exp: expiresAt / 1000,
+    };
+
+    beforeEach(() => {
+      jest.spyOn(Date, 'now').mockReturnValue(expiresAt - 1);
+      jwtService.verify.mockReturnValue(claims);
+      repo.findOneBy.mockResolvedValue(user);
+    });
+
+    afterEach(() => jest.restoreAllMocks());
+
+    it.each([undefined, 'access'])(
+      'authenticates with token type %s',
+      async (type) => {
+        jwtService.verify.mockReturnValue(
+          type === undefined ? claims : { ...claims, type },
+        );
+
+        const { passwordHash, ...expectedUser } = user;
+        expect(passwordHash).toBeDefined();
+        await expect(service.authenticateAccessToken('token')).resolves.toEqual(
+          {
+            user: expectedUser,
+            expiresAt,
+          },
+        );
+        expect(repo.findOneBy).toHaveBeenCalledWith({ id: user.id });
+      },
+    );
+
+    it('rejects a token of the wrong type before looking up the user', async () => {
+      jwtService.verify.mockReturnValue({ ...claims, type: 'refresh' });
+
+      await expect(service.authenticateAccessToken('token')).rejects.toThrow(
+        UnauthorizedException,
+      );
+      expect(repo.findOneBy).not.toHaveBeenCalled();
+    });
+
+    it('rejects a token already expired before looking up the user', async () => {
+      jest.mocked(Date.now).mockReturnValue(expiresAt);
+
+      await expect(service.authenticateAccessToken('token')).rejects.toThrow(
+        UnauthorizedException,
+      );
+      expect(repo.findOneBy).not.toHaveBeenCalled();
+    });
+
+    it('rejects a token that expires while the user lookup is pending', async () => {
+      const lookup = Promise.withResolvers<UserEntity>();
+      repo.findOneBy.mockReturnValue(lookup.promise);
+
+      const authentication = service.authenticateAccessToken('token');
+      expect(repo.findOneBy).toHaveBeenCalledWith({ id: user.id });
+      jest.mocked(Date.now).mockReturnValue(expiresAt);
+      lookup.resolve(user);
+
+      await expect(authentication).rejects.toThrow(UnauthorizedException);
+    });
+
+    it.each([{ active: false }, { id: 2 }, { username: 'other' }])(
+      'rejects a user who is inactive or does not match: %j',
+      async (overrides) => {
+        repo.findOneBy.mockResolvedValue({ ...user, ...overrides });
+
+        await expect(service.authenticateAccessToken('token')).rejects.toThrow(
+          UnauthorizedException,
+        );
+        expect(repo.findOneBy).toHaveBeenCalledWith({ id: user.id });
+      },
+    );
+  });
+
   describe('login', () => {
     it('should return access and refresh tokens', async () => {
       const user = buildUser();

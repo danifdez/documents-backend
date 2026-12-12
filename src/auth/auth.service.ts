@@ -48,17 +48,7 @@ export class AuthService {
         throw new Error('Access token must be a non-empty string');
       }
       const payload = this.jwtService.verify(token);
-      if (
-        !Number.isSafeInteger(payload.sub) ||
-        payload.sub <= 0 ||
-        typeof payload.username !== 'string' ||
-        !payload.username ||
-        !Number.isFinite(payload.exp) ||
-        payload.exp * 1000 <= Date.now() ||
-        (payload.type !== undefined && payload.type !== 'access')
-      ) {
-        throw new Error('Access token claims are invalid or expired');
-      }
+      this.validateAccessTokenClaims(payload);
       const user = await this.findUserById(payload.sub);
       if (
         !user?.active ||
@@ -70,6 +60,25 @@ export class AuthService {
       return { user, expiresAt: payload.exp * 1000 };
     } catch {
       throw new UnauthorizedException('Invalid or expired access token');
+    }
+  }
+
+  private validateAccessTokenClaims(payload: {
+    sub: number;
+    username: string;
+    exp: number;
+    type?: unknown;
+  }): void {
+    if (
+      !Number.isSafeInteger(payload.sub) ||
+      payload.sub <= 0 ||
+      typeof payload.username !== 'string' ||
+      !payload.username ||
+      !Number.isFinite(payload.exp) ||
+      payload.exp * 1000 <= Date.now() ||
+      (payload.type !== undefined && payload.type !== 'access')
+    ) {
+      throw new Error('Access token claims are invalid or expired');
     }
   }
 
