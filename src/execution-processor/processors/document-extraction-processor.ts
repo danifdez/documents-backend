@@ -49,28 +49,16 @@ export class DocumentExtractionProcessor implements ExecutionProcessor {
   }
 
   async process(execution: ExecutionEntity): Promise<any> {
-    const hash = execution.payload['hash'] as string;
-    const extension = execution.payload['extension'] as string;
-    const resourceId = Number(execution.payload['resourceId']) as number;
-    const result = execution.result as Record<string, unknown> | null;
-
-    if (!hash || !extension || !resourceId || !result) {
-      throw new Error(
-        'Execution payload missing required parameters (hash, extension, resourceId, or result)',
-      );
-    }
-
-    const title = this.optionalString(result.title, 'title');
-    const author = this.optionalString(result.author, 'author');
-    const publicationDate = this.optionalString(
-      result.publication_date,
-      'publication_date',
-    );
-    if (typeof result.content !== 'string') {
-      throw new TypeError('document-extraction result content is invalid');
-    }
-    const content = result.content;
-    const pages = this.optionalPages(result.pages);
+    const {
+      hash,
+      extension,
+      resourceId,
+      title,
+      author,
+      publicationDate,
+      content,
+      pages,
+    } = this.readExtractionInput(execution);
     const isMedia = MEDIA_EXTENSIONS.has(extension.toLowerCase());
     const status = isMedia ? 'transcribing' : 'extracted';
     const extractedContentHash = contentHash(content);
@@ -205,6 +193,41 @@ export class DocumentExtractionProcessor implements ExecutionProcessor {
           resourceId,
         },
       },
+    };
+  }
+
+  private readExtractionInput(execution: ExecutionEntity) {
+    const hash = execution.payload['hash'] as string;
+    const extension = execution.payload['extension'] as string;
+    const resourceId = Number(execution.payload['resourceId']) as number;
+    const result = execution.result as Record<string, unknown> | null;
+
+    if (!hash || !extension || !resourceId || !result) {
+      throw new Error(
+        'Execution payload missing required parameters (hash, extension, resourceId, or result)',
+      );
+    }
+
+    const title = this.optionalString(result.title, 'title');
+    const author = this.optionalString(result.author, 'author');
+    const publicationDate = this.optionalString(
+      result.publication_date,
+      'publication_date',
+    );
+    if (typeof result.content !== 'string') {
+      throw new TypeError('document-extraction result content is invalid');
+    }
+    const content = result.content;
+    const pages = this.optionalPages(result.pages);
+    return {
+      hash,
+      extension,
+      resourceId,
+      title,
+      author,
+      publicationDate,
+      content,
+      pages,
     };
   }
 

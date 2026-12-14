@@ -5,6 +5,47 @@ import { ExecutionEntity } from '../../../src/execution/execution.entity';
 import { ResourceEntity } from '../../../src/resource/resource.entity';
 
 describe('DocumentExtractionProcessor', () => {
+  it.each([
+    [
+      { hash: '', extension: '.wav', resourceId: 7 },
+      { title: 1, content: null },
+      'Execution payload missing required parameters (hash, extension, resourceId, or result)',
+    ],
+    [
+      { hash: 'hash', extension: '.wav', resourceId: 7 },
+      { title: 1, content: null },
+      'document-extraction result title is invalid',
+    ],
+    [
+      { hash: 'hash', extension: '.wav', resourceId: 7 },
+      { content: null, pages: -1 },
+      'document-extraction result content is invalid',
+    ],
+    [
+      { hash: 'hash', extension: '.wav', resourceId: 7 },
+      { content: 'text', pages: -1 },
+      'document-extraction result pages is invalid',
+    ],
+  ])(
+    'rejects invalid input before side effects (%#)',
+    async (payload, result, message) => {
+      const runVerified = jest.fn();
+      const getRelativePath = jest.fn();
+      const createInference = jest.fn();
+      const processor = new DocumentExtractionProcessor(
+        { createInference } as any,
+        { getRelativePath } as any,
+        { runVerified } as any,
+      );
+      const execution = { payload, result } as ExecutionEntity;
+
+      await expect(processor.process(execution)).rejects.toThrow(message);
+      expect(runVerified).not.toHaveBeenCalled();
+      expect(getRelativePath).not.toHaveBeenCalled();
+      expect(createInference).not.toHaveBeenCalled();
+    },
+  );
+
   it('creates media transcription as a child inference with an artifact', async () => {
     const resource = {
       id: 7,
