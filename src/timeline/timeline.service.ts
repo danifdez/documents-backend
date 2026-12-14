@@ -34,13 +34,7 @@ export class TimelineService {
 
   async create(dto: CreateTimelineDto): Promise<TimelineEntity> {
     const data: Partial<TimelineEntity> = { name: dto.name };
-    if (dto.timelineData !== undefined) data.timelineData = dto.timelineData;
-    if (dto.epochs !== undefined) data.epochs = dto.epochs;
-    if (dto.notes !== undefined) data.notes = dto.notes;
-    if (dto.syncDatasetId !== undefined) data.syncDatasetId = dto.syncDatasetId;
-    if (dto.syncMapping !== undefined) data.syncMapping = dto.syncMapping;
-    if (dto.layoutType !== undefined) data.layoutType = dto.layoutType;
-    if (dto.axisBreaks !== undefined) data.axisBreaks = dto.axisBreaks;
+    this.assignOptionalFields(data, dto);
     if (dto.projectId) data.project = { id: dto.projectId } as any;
     const created = this.repository.create(data);
     return await this.repository.save(created);
@@ -52,6 +46,18 @@ export class TimelineService {
   ): Promise<TimelineEntity | null> {
     const data: Partial<TimelineEntity> = {};
     if (dto.name !== undefined) data.name = dto.name;
+    this.assignOptionalFields(data, dto);
+    if (dto.projectId !== undefined)
+      data.project = dto.projectId ? ({ id: dto.projectId } as any) : null;
+    const timeline = await this.repository.preload({ id, ...data });
+    if (!timeline) return null;
+    return await this.repository.save(timeline);
+  }
+
+  private assignOptionalFields(
+    data: Partial<TimelineEntity>,
+    dto: CreateTimelineDto | UpdateTimelineDto,
+  ): void {
     if (dto.timelineData !== undefined) data.timelineData = dto.timelineData;
     if (dto.epochs !== undefined) data.epochs = dto.epochs;
     if (dto.notes !== undefined) data.notes = dto.notes;
@@ -59,11 +65,6 @@ export class TimelineService {
     if (dto.syncMapping !== undefined) data.syncMapping = dto.syncMapping;
     if (dto.layoutType !== undefined) data.layoutType = dto.layoutType;
     if (dto.axisBreaks !== undefined) data.axisBreaks = dto.axisBreaks;
-    if (dto.projectId !== undefined)
-      data.project = dto.projectId ? ({ id: dto.projectId } as any) : null;
-    const timeline = await this.repository.preload({ id, ...data });
-    if (!timeline) return null;
-    return await this.repository.save(timeline);
   }
 
   async appendEvent(
