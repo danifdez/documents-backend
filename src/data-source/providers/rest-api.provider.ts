@@ -233,6 +233,22 @@ export class RestApiProvider implements DataSourceProvider {
       }
     }
 
+    this.applyPaginationParams(params, config, page, offset, cursor);
+
+    if (config.pageSizeParam && config.pageSize) {
+      params[config.pageSizeParam] = config.pageSize;
+    }
+
+    return params;
+  }
+
+  private applyPaginationParams(
+    params: Record<string, any>,
+    config: Record<string, any>,
+    page: number,
+    offset: number,
+    cursor?: string,
+  ): void {
     if (config.pagination === 'page' && config.paginationParam) {
       params[config.paginationParam] = page;
     } else if (config.pagination === 'offset' && config.paginationParam) {
@@ -244,12 +260,6 @@ export class RestApiProvider implements DataSourceProvider {
     ) {
       params[config.paginationParam] = cursor;
     }
-
-    if (config.pageSizeParam && config.pageSize) {
-      params[config.pageSizeParam] = config.pageSize;
-    }
-
-    return params;
   }
 
   private makeRequest(
