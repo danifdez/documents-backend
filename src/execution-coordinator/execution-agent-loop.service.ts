@@ -1103,6 +1103,22 @@ export class ExecutionAgentLoopService implements ExecutionNextStepSelector {
     };
   }
 
+  private deterministicPartialNextStep(
+    loopPartial: boolean,
+  ): Pick<DeterministicPartialResult, 'pending' | 'continuation'> {
+    if (loopPartial) {
+      return {
+        pending: ['strategy_change'],
+        continuation: {
+          kind: 'new_turn',
+          reason: 'different_strategy_required',
+        },
+      };
+    }
+
+    return { pending: ['final_synthesis'] };
+  }
+
   private async materializeDeterministicPartial(
     manager: EntityManager,
     execution: ExecutionEntity,
@@ -1176,15 +1192,7 @@ export class ExecutionAgentLoopService implements ExecutionNextStepSelector {
       loopId: execution.executionId,
       grantId,
       completedOperations,
-      pending: loopPartial ? ['strategy_change'] : ['final_synthesis'],
-      ...(loopPartial
-        ? {
-            continuation: {
-              kind: 'new_turn' as const,
-              reason: 'different_strategy_required' as const,
-            },
-          }
-        : {}),
+      ...this.deterministicPartialNextStep(loopPartial),
     };
     const reply = loopPartial
       ? [
