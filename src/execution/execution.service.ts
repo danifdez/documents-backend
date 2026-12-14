@@ -187,6 +187,19 @@ export interface CancellationRequestView {
   cancellationReason: string;
 }
 
+type CompletionEventCursor = {
+  lastEventId: string | null;
+  terminalEventId: string | null;
+  sequence: number;
+  producerSequence: number;
+};
+
+type ChatCompletionInput = {
+  reply: string;
+  error: string | null;
+  completion?: ExecutionCompletion;
+};
+
 type CreateSingleStepExecutionOptions = Omit<
   CreateExecutionOptions,
   'initialStep' | 'steps'
@@ -1989,138 +2002,195 @@ export class ExecutionService {
       const resolvedPublication =
         publication ??
         this.conversations.chatPublication(execution, conversationMessage);
-      let lastEventId = execution.lastEventId ?? root.lastEventId;
-      let terminalEventId: string | null = null;
-      let sequence = Number(root.lastSequence);
-      const producerSequence = Math.max(
-        2,
-        ...rows
-          .filter((row) => row.producerComponent === 'documents-backend')
-          .map((row) => Number(row.producerSequence)),
-      );
-      let nextProducerSequence = producerSequence;
-      const hasFinalMessage = rows.some((row) => {
-        const payload = row.envelope.payload as
-          Record<string, unknown> | undefined;
-        return (
-          row.executionId === execution.executionId &&
-          row.eventType === 'message.recorded' &&
-          payload?.messageKind === 'final_response'
-        );
-      });
-      if (!hasFinalMessage && reply && !TERMINAL_STATES.has(execution.status)) {
-        const message = await this.appendFinalResponse(
-          manager,
-          root,
-          execution,
-          rows,
-          {
-            reply,
-            generationSource: completion?.source,
-            causedByEventId: lastEventId,
-            sequence: ++sequence,
-            producerSequence: ++nextProducerSequence,
-          },
-        );
-        lastEventId = message.eventId;
-      } else if (!hasFinalMessage && !error) {
-        this.addMissing(execution, 'final_message');
-      }
-
-      if (!TERMINAL_STATES.has(execution.status)) {
-        const progress = await this.progress.refreshProjection(
-          eventRepo,
-          execution,
-        );
-        sequence += 1;
-        const progressEvent = await this.appendBackendEvent(
-          manager,
-          root,
-          ++nextProducerSequence,
-          {
-            eventType: 'progress.reported',
-            payloadSchema: 'progress.reported/1',
-            payload: {
-              message: 'Durable progress ledger recorded',
-              kind: 'ledger_snapshot',
-              ledger: progress.ledger,
-            },
-            actor: { type: 'system' },
-            executionId: execution.executionId,
-            turnId: execution.turnId,
-            causedByEventId: lastEventId,
-            artifactRefs: [],
-          },
-          sequence,
-        );
-        lastEventId = progressEvent.eventId;
-
-        sequence += 1;
-        const outcome = this.chatCompletionOutcome(
-          execution,
-          reply,
-          error,
-          completion,
-        );
-        const stateEvent = await this.appendBackendEvent(
-          manager,
-          root,
-          ++nextProducerSequence,
-          {
-            eventType: 'execution.state_changed',
-            payloadSchema: 'execution.state_changed/1',
-            payload: {
-              from: execution.status,
-              to: outcome.status,
-              completionKind: outcome.completionKind,
-              completionReason: outcome.completionReason,
-              ...(completion?.source
-                ? { completionSource: completion.source }
-                : {}),
-              ...(completion?.partialResult
-                ? { partialResult: completion.partialResult }
-                : {}),
-              result: outcome.result,
-              error: outcome.error,
-            },
-            actor: { type: 'system' },
-            executionId: execution.executionId,
-            turnId: execution.turnId,
-            causedByEventId: lastEventId,
-            artifactRefs: [],
-          },
-          sequence,
-        );
-        lastEventId = stateEvent.eventId;
-        terminalEventId = stateEvent.eventId;
-        Object.assign(execution, outcome);
-      }
-      execution.lastSequence = String(sequence);
-      execution.lastEventId = lastEventId;
-      execution.completedAt = new Date();
-      execution.phase = null;
-      await finishSkillActivations(
+      const cursor: CompletionEventCursor = {
+        lastEventId: execution.lastEventId ?? root.lastEventId,
+        terminalEventId: null,
+        sequence: Number(root.lastSequence),
+        producerSequence: Math.max(
+          2,
+          ...rows
+            .filter((row) => row.producerComponent === 'documents-backend')
+            .map((row) => Number(row.producerSequence)),
+        ),
+      };
+      const input = { reply, error, completion };
+      await this.recordFinalResponse(
         manager,
-        execution.executionId,
-        execution.status,
+        root,
+        execution,
+        rows,
+        cursor,
+        input,
       );
-      await this.progress.refreshProjection(eventRepo, execution);
-      await executionRepo.save(execution);
-      if (root.executionId !== execution.executionId) {
-        root.lastSequence = String(sequence);
-        root.lastEventId = lastEventId;
-        await this.progress.refreshProjection(eventRepo, root);
-        await executionRepo.save(root);
-      }
-      if (terminalEventId) {
-        await this.appendTerminalPublication(
-          manager,
-          execution,
-          terminalEventId,
-          resolvedPublication,
-        );
-      }
+      await this.recordCompletionEvents(
+        manager,
+        eventRepo,
+        root,
+        execution,
+        cursor,
+        input,
+      );
+      await this.persistExecutionCompletion(
+        manager,
+        executionRepo,
+        eventRepo,
+        root,
+        execution,
+        cursor,
+        resolvedPublication,
+      );
     });
+  }
+
+  private async recordFinalResponse(
+    manager: EntityManager,
+    root: ExecutionEntity,
+    execution: ExecutionEntity,
+    rows: ExecutionEventEntity[],
+    cursor: CompletionEventCursor,
+    { reply, error, completion }: ChatCompletionInput,
+  ): Promise<void> {
+    const hasFinalMessage = rows.some((row) => {
+      const payload = row.envelope.payload as
+        Record<string, unknown> | undefined;
+      return (
+        row.executionId === execution.executionId &&
+        row.eventType === 'message.recorded' &&
+        payload?.messageKind === 'final_response'
+      );
+    });
+    if (!hasFinalMessage && reply && !TERMINAL_STATES.has(execution.status)) {
+      const message = await this.appendFinalResponse(
+        manager,
+        root,
+        execution,
+        rows,
+        {
+          reply,
+          generationSource: completion?.source,
+          causedByEventId: cursor.lastEventId,
+          sequence: ++cursor.sequence,
+          producerSequence: ++cursor.producerSequence,
+        },
+      );
+      cursor.lastEventId = message.eventId;
+    } else if (!hasFinalMessage && !error) {
+      this.addMissing(execution, 'final_message');
+    }
+  }
+
+  private async recordCompletionEvents(
+    manager: EntityManager,
+    eventRepo: Repository<ExecutionEventEntity>,
+    root: ExecutionEntity,
+    execution: ExecutionEntity,
+    cursor: CompletionEventCursor,
+    { reply, error, completion }: ChatCompletionInput,
+  ): Promise<void> {
+    if (TERMINAL_STATES.has(execution.status)) return;
+
+    const progress = await this.progress.refreshProjection(
+      eventRepo,
+      execution,
+    );
+    cursor.sequence += 1;
+    const progressEvent = await this.appendBackendEvent(
+      manager,
+      root,
+      ++cursor.producerSequence,
+      {
+        eventType: 'progress.reported',
+        payloadSchema: 'progress.reported/1',
+        payload: {
+          message: 'Durable progress ledger recorded',
+          kind: 'ledger_snapshot',
+          ledger: progress.ledger,
+        },
+        actor: { type: 'system' },
+        executionId: execution.executionId,
+        turnId: execution.turnId,
+        causedByEventId: cursor.lastEventId,
+        artifactRefs: [],
+      },
+      cursor.sequence,
+    );
+    cursor.lastEventId = progressEvent.eventId;
+
+    cursor.sequence += 1;
+    const outcome = this.chatCompletionOutcome(
+      execution,
+      reply,
+      error,
+      completion,
+    );
+    const stateEvent = await this.appendBackendEvent(
+      manager,
+      root,
+      ++cursor.producerSequence,
+      {
+        eventType: 'execution.state_changed',
+        payloadSchema: 'execution.state_changed/1',
+        payload: {
+          from: execution.status,
+          to: outcome.status,
+          completionKind: outcome.completionKind,
+          completionReason: outcome.completionReason,
+          ...(completion?.source
+            ? { completionSource: completion.source }
+            : {}),
+          ...(completion?.partialResult
+            ? { partialResult: completion.partialResult }
+            : {}),
+          result: outcome.result,
+          error: outcome.error,
+        },
+        actor: { type: 'system' },
+        executionId: execution.executionId,
+        turnId: execution.turnId,
+        causedByEventId: cursor.lastEventId,
+        artifactRefs: [],
+      },
+      cursor.sequence,
+    );
+    cursor.lastEventId = stateEvent.eventId;
+    cursor.terminalEventId = stateEvent.eventId;
+    Object.assign(execution, outcome);
+  }
+
+  private async persistExecutionCompletion(
+    manager: EntityManager,
+    executionRepo: Repository<ExecutionEntity>,
+    eventRepo: Repository<ExecutionEventEntity>,
+    root: ExecutionEntity,
+    execution: ExecutionEntity,
+    cursor: CompletionEventCursor,
+    publication: ExecutionPublication | undefined,
+  ): Promise<void> {
+    execution.lastSequence = String(cursor.sequence);
+    execution.lastEventId = cursor.lastEventId;
+    execution.completedAt = new Date();
+    execution.phase = null;
+    await finishSkillActivations(
+      manager,
+      execution.executionId,
+      execution.status,
+    );
+    await this.progress.refreshProjection(eventRepo, execution);
+    await executionRepo.save(execution);
+    if (root.executionId !== execution.executionId) {
+      root.lastSequence = String(cursor.sequence);
+      root.lastEventId = cursor.lastEventId;
+      await this.progress.refreshProjection(eventRepo, root);
+      await executionRepo.save(root);
+    }
+    if (cursor.terminalEventId) {
+      await this.appendTerminalPublication(
+        manager,
+        execution,
+        cursor.terminalEventId,
+        publication,
+      );
+    }
   }
 
   private async appendFinalResponse(
