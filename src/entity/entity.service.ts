@@ -228,6 +228,31 @@ export class EntityService {
     return savedEntity;
   }
 
+  private applyOptionalEntityFields(
+    entity: EntityEntity,
+    updateEntityDto: UpdateEntityDto,
+  ): void {
+    if (updateEntityDto.name !== undefined) {
+      entity.name = updateEntityDto.name;
+    }
+
+    if (updateEntityDto.description !== undefined) {
+      entity.description = updateEntityDto.description;
+    }
+
+    if (updateEntityDto.translations !== undefined) {
+      entity.translations = updateEntityDto.translations;
+    }
+
+    if (updateEntityDto.aliases !== undefined) {
+      entity.aliases = updateEntityDto.aliases;
+    }
+
+    if (updateEntityDto.global !== undefined) {
+      entity.global = updateEntityDto.global;
+    }
+  }
+
   async update(
     id: number,
     updateEntityDto: UpdateEntityDto,
@@ -256,25 +281,7 @@ export class EntityService {
       existingEntity.entityType = entityType;
     }
 
-    if (updateEntityDto.name !== undefined) {
-      existingEntity.name = updateEntityDto.name;
-    }
-
-    if (updateEntityDto.description !== undefined) {
-      existingEntity.description = updateEntityDto.description;
-    }
-
-    if (updateEntityDto.translations !== undefined) {
-      existingEntity.translations = updateEntityDto.translations;
-    }
-
-    if (updateEntityDto.aliases !== undefined) {
-      existingEntity.aliases = updateEntityDto.aliases;
-    }
-
-    if (updateEntityDto.global !== undefined) {
-      existingEntity.global = updateEntityDto.global;
-    }
+    this.applyOptionalEntityFields(existingEntity, updateEntityDto);
 
     const savedEntity = await this.repository.save(existingEntity);
 
