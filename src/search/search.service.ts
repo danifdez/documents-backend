@@ -435,6 +435,14 @@ export class SearchService {
       ? text.toLocaleLowerCase().indexOf(matched.toLocaleLowerCase())
       : -1;
     if (matchIndex < 0) return '';
+    return this.excerptAroundMatch(text, matched, matchIndex);
+  }
+
+  private excerptAroundMatch(
+    text: string,
+    matched: string,
+    matchIndex: number,
+  ): string {
     const sentenceStart =
       Math.max(
         text.lastIndexOf('.', matchIndex - 1),
