@@ -22,6 +22,80 @@ describe('parseDatasetAnalysisRequest', () => {
     });
   });
 
+  it.each([undefined, '', 42])(
+    'uses the supplied default for %p',
+    (operation) => {
+      expect(
+        parseDatasetAnalysisRequest(
+          operation,
+          { field: 'amount' },
+          'distribution',
+        ),
+      ).toStrictEqual({
+        operation: 'distribution',
+        params: { field: 'amount' },
+      });
+    },
+  );
+
+  it('rejects an unsupported operation before validating the parameter object', () => {
+    expect(() => parseDatasetAnalysisRequest('other', [], 'summary')).toThrow(
+      'Unsupported dataset analysis operation',
+    );
+    expect(() => parseDatasetAnalysisRequest('summary', [], 'summary')).toThrow(
+      'Dataset analysis params must be an object',
+    );
+  });
+
+  it.each([
+    [
+      'correlation',
+      { field1: 'temperature', field2: 'humidity' },
+      { field1: 'temperature', field2: 'humidity' },
+    ],
+    [
+      'correlation-matrix',
+      { fields: ['temperature', 'humidity'] },
+      { fields: ['temperature', 'humidity'] },
+    ],
+    [
+      'group-by',
+      { valueField: 'amount', groupField: 'city', fn: 'sum' },
+      { valueField: 'amount', groupField: 'city', fn: 'sum' },
+    ],
+    [
+      'time-series',
+      { dateField: 'day', valueField: 'amount', period: 'ME' },
+      { dateField: 'day', valueField: 'amount', period: 'ME' },
+    ],
+    ['outliers', { field: 'amount' }, { field: 'amount' }],
+    [
+      'pivot-table',
+      { rowField: 'city', colField: 'day', valueField: 'amount', fn: 'mean' },
+      { rowField: 'city', colField: 'day', valueField: 'amount', fn: 'mean' },
+    ],
+    ['summary', { field: 'discarded' }, {}],
+    [
+      'query',
+      { select: ['city'], filters: [{ field: 'active', value: true }] },
+      {
+        select: ['city'],
+        filters: [{ field: 'active', operator: 'eq', value: true }],
+      },
+    ],
+  ] as const)(
+    'builds the exact parameters for %s',
+    (operation, input, params) => {
+      expect(
+        parseDatasetAnalysisRequest(
+          operation,
+          { ...input, ignored: true },
+          'summary',
+        ),
+      ).toStrictEqual({ operation, params });
+    },
+  );
+
   it('normalizes chart filters and optional controls', () => {
     expect(
       parseDatasetAnalysisRequest(

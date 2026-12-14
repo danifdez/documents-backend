@@ -30,27 +30,6 @@ export function parseDatasetAnalysisRequest(
   }
   const params = objectValue(paramsValue);
   switch (operation) {
-    case 'distribution':
-      return {
-        operation,
-        params: {
-          field: requiredString(params, 'field'),
-          ...optionalBins(params),
-        },
-      };
-    case 'correlation':
-      return {
-        operation,
-        params: {
-          field1: requiredString(params, 'field1'),
-          field2: requiredString(params, 'field2'),
-        },
-      };
-    case 'correlation-matrix':
-      return {
-        operation,
-        params: optionalStringArray(params, 'fields'),
-      };
     case 'group-by':
       return {
         operation,
@@ -59,28 +38,6 @@ export function parseDatasetAnalysisRequest(
           groupField: requiredString(params, 'groupField'),
           ...optionalAggregate(params, 'fn'),
         },
-      };
-    case 'time-series':
-      return {
-        operation,
-        params: {
-          dateField: requiredString(params, 'dateField'),
-          valueField: requiredString(params, 'valueField'),
-          ...optionalEnum(params, 'period', [
-            'ME',
-            'QE',
-            'YE',
-            'M',
-            'Q',
-            'Y',
-            'A',
-          ] as const),
-        },
-      };
-    case 'outliers':
-      return {
-        operation,
-        params: { field: requiredString(params, 'field') },
       };
     case 'pivot-table':
       return {
@@ -124,6 +81,64 @@ export function parseDatasetAnalysisRequest(
           ...optionalPositiveInteger(params, 'limit'),
           ...optionalFilters(params),
         },
+      };
+    default:
+      return parseStatisticalAnalysisRequest(operation, params);
+  }
+}
+
+function parseStatisticalAnalysisRequest(
+  operation:
+    | 'distribution'
+    | 'correlation'
+    | 'correlation-matrix'
+    | 'time-series'
+    | 'outliers',
+  params: { [key: string]: unknown },
+): DatasetAnalysisRequest {
+  switch (operation) {
+    case 'distribution':
+      return {
+        operation,
+        params: {
+          field: requiredString(params, 'field'),
+          ...optionalBins(params),
+        },
+      };
+    case 'correlation':
+      return {
+        operation,
+        params: {
+          field1: requiredString(params, 'field1'),
+          field2: requiredString(params, 'field2'),
+        },
+      };
+    case 'correlation-matrix':
+      return {
+        operation,
+        params: optionalStringArray(params, 'fields'),
+      };
+    case 'time-series':
+      return {
+        operation,
+        params: {
+          dateField: requiredString(params, 'dateField'),
+          valueField: requiredString(params, 'valueField'),
+          ...optionalEnum(params, 'period', [
+            'ME',
+            'QE',
+            'YE',
+            'M',
+            'Q',
+            'Y',
+            'A',
+          ] as const),
+        },
+      };
+    case 'outliers':
+      return {
+        operation,
+        params: { field: requiredString(params, 'field') },
       };
   }
 }
