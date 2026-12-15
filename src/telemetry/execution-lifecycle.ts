@@ -86,12 +86,10 @@ export function executionEventMetadata(event: CommittedExecutionEvent): {
   };
 }
 
-function eventAttributes(
-  data: Record<string, unknown>,
-  type: string,
-  payload: Record<string, unknown>,
-): Attributes {
-  const attributes: Attributes = { 'execution.event.type': type };
+function copyUuidAttributes(
+  source: Record<string, unknown>,
+  attributes: Attributes,
+): void {
   for (const key of [
     'eventId',
     'rootExecutionId',
@@ -101,17 +99,33 @@ function eventAttributes(
     'attemptId',
     'causedByEventId',
   ]) {
-    const value = data[key];
+    const value = source[key];
     if (typeof value === 'string' && uuid.test(value))
       attributes['execution.' + key] = value;
   }
-  if (Number.isSafeInteger(data.sequence) && Number(data.sequence) >= 0)
-    attributes['execution.sequence'] = Number(data.sequence);
+}
+
+function copyStateAttributes(
+  payload: Record<string, unknown>,
+  attributes: Attributes,
+): void {
   for (const key of ['from', 'to', 'status', 'initialStatus']) {
     const value = payload[key];
     if (typeof value === 'string' && states.has(value))
       attributes['execution.' + key] = value;
   }
+}
+
+function eventAttributes(
+  data: Record<string, unknown>,
+  type: string,
+  payload: Record<string, unknown>,
+): Attributes {
+  const attributes: Attributes = { 'execution.event.type': type };
+  copyUuidAttributes(data, attributes);
+  if (Number.isSafeInteger(data.sequence) && Number(data.sequence) >= 0)
+    attributes['execution.sequence'] = Number(data.sequence);
+  copyStateAttributes(payload, attributes);
   if (
     Object.values(ExecutionOperationKind).includes(
       payload.operationKind as ExecutionOperationKind,
