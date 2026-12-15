@@ -506,6 +506,45 @@ function prepareBrowserTypeText(
   );
 }
 
+function normalizeBrowserSelectValue(value: string): string {
+  return value.replace(/\s+/g, ' ').trim();
+}
+
+function assertBrowserSelectTarget(
+  expectedCurrentUrl: string,
+  elementIndex: number,
+  expectedLabel: string,
+  expectedCurrentValue: string,
+): void {
+  if (
+    !isHttpUrl(expectedCurrentUrl) ||
+    elementIndex < 1 ||
+    elementIndex > 60 ||
+    !expectedLabel ||
+    expectedLabel.length > 120 ||
+    expectedCurrentValue !== normalizeBrowserSelectValue(expectedCurrentValue) ||
+    expectedCurrentValue.length > 60
+  ) {
+    throw new BadRequestException('invalid_arguments');
+  }
+}
+
+function assertBrowserSelectOptionValues(
+  optionValue: string,
+  expectedOptionLabel: string,
+): void {
+  if (
+    optionValue !== normalizeBrowserSelectValue(optionValue) ||
+    !optionValue ||
+    optionValue.length > 120 ||
+    expectedOptionLabel !== normalizeBrowserSelectValue(expectedOptionLabel) ||
+    !expectedOptionLabel ||
+    expectedOptionLabel.length > 120
+  ) {
+    throw new BadRequestException('invalid_arguments');
+  }
+}
+
 function prepareBrowserSelectOption(
   invocation: ToolInvocationContract,
 ): ToolPlanContract {
@@ -537,24 +576,8 @@ function prepareBrowserSelectOption(
   const expectedCurrentUrl = invocation.arguments.expectedCurrentUrl.trim();
   const elementIndex = Number(invocation.arguments.elementIndex);
   const expectedLabel = invocation.arguments.expectedLabel.trim();
-  const normalize = (value: string) => value.replace(/\s+/g, ' ').trim();
-  if (
-    !isHttpUrl(expectedCurrentUrl) ||
-    elementIndex < 1 ||
-    elementIndex > 60 ||
-    !expectedLabel ||
-    expectedLabel.length > 120 ||
-    expectedCurrentValue !== normalize(expectedCurrentValue) ||
-    expectedCurrentValue.length > 60 ||
-    optionValue !== normalize(optionValue) ||
-    !optionValue ||
-    optionValue.length > 120 ||
-    expectedOptionLabel !== normalize(expectedOptionLabel) ||
-    !expectedOptionLabel ||
-    expectedOptionLabel.length > 120
-  ) {
-    throw new BadRequestException('invalid_arguments');
-  }
+  assertBrowserSelectTarget(expectedCurrentUrl, elementIndex, expectedLabel, expectedCurrentValue);
+  assertBrowserSelectOptionValues(optionValue, expectedOptionLabel);
   const preparedAt = new Date();
   const expiresAt = new Date(preparedAt.getTime() + CONFIRMATION_TIMEOUT_MS);
   const resourceKey = 'browser:active-page';
