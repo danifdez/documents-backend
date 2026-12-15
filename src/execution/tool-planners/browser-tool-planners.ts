@@ -404,6 +404,35 @@ function prepareBrowserClick(
   );
 }
 
+function hasInvalidBrowserTypeTextTarget(
+  expectedCurrentUrl: string,
+  elementIndex: number,
+  expectedLabel: string,
+): boolean {
+  return (
+    !isHttpUrl(expectedCurrentUrl) ||
+    elementIndex < 1 ||
+    elementIndex > 60 ||
+    !expectedLabel ||
+    expectedLabel.length > 120
+  );
+}
+
+function hasInvalidBrowserTypeTextContent(
+  expectedCurrentValue: string,
+  normalizedCurrentValue: string,
+  text: string,
+  normalizedText: string,
+): boolean {
+  return (
+    expectedCurrentValue !== normalizedCurrentValue ||
+    expectedCurrentValue.length > 60 ||
+    text !== normalizedText ||
+    !text ||
+    text.length > 60
+  );
+}
+
 function prepareBrowserTypeText(
   invocation: ToolInvocationContract,
 ): ToolPlanContract {
@@ -437,16 +466,13 @@ function prepareBrowserTypeText(
     .trim();
   const normalizedText = text.replace(/\s+/g, ' ').trim();
   if (
-    !isHttpUrl(expectedCurrentUrl) ||
-    elementIndex < 1 ||
-    elementIndex > 60 ||
-    !expectedLabel ||
-    expectedLabel.length > 120 ||
-    expectedCurrentValue !== normalizedCurrentValue ||
-    expectedCurrentValue.length > 60 ||
-    text !== normalizedText ||
-    !text ||
-    text.length > 60
+    hasInvalidBrowserTypeTextTarget(expectedCurrentUrl, elementIndex, expectedLabel) ||
+    hasInvalidBrowserTypeTextContent(
+      expectedCurrentValue,
+      normalizedCurrentValue,
+      text,
+      normalizedText,
+    )
   ) {
     throw new BadRequestException('invalid_arguments');
   }
