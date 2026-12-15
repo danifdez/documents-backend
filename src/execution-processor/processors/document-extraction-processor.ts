@@ -63,6 +63,14 @@ export class DocumentExtractionProcessor implements ExecutionProcessor {
     const status = isMedia ? 'transcribing' : 'extracted';
     const extractedContentHash = contentHash(content);
 
+    const requireCurrentResource = (resource: ResourceEntity | null | undefined) => {
+      if (!resource) throw new DocumentExtractionResourceNotFoundError();
+      if (resource.hash !== hash) {
+        throw new DocumentExtractionResourceChangedError();
+      }
+      return resource;
+    };
+
     try {
       await this.effectJournal.runVerified(
         {
@@ -83,14 +91,12 @@ export class DocumentExtractionProcessor implements ExecutionProcessor {
         },
         async (manager) => {
           const repository = manager.getRepository(ResourceEntity);
-          const resource = await repository.findOne({
-            where: { id: resourceId },
-            lock: { mode: 'pessimistic_write' },
-          });
-          if (!resource) throw new DocumentExtractionResourceNotFoundError();
-          if (resource.hash !== hash) {
-            throw new DocumentExtractionResourceChangedError();
-          }
+          const resource = requireCurrentResource(
+            await repository.findOne({
+              where: { id: resourceId },
+              lock: { mode: 'pessimistic_write' },
+            }),
+          );
           const beforeHash = canonicalHash({
             title: resource.title,
             publicationDate: resource.publicationDate,
