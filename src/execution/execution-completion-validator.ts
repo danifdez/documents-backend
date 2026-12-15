@@ -309,6 +309,12 @@ export class ExecutionCompletionValidator {
   }
 
   private assertPartialShape(partial: DeterministicPartialResult): void {
+    this.assertPartialEnvelope(partial);
+    this.assertPartialContinuation(partial);
+    this.assertPartialOperations(partial);
+  }
+
+  private assertPartialEnvelope(partial: DeterministicPartialResult): void {
     if (
       partial.version !== '1' ||
       ![
@@ -325,6 +331,11 @@ export class ExecutionCompletionValidator {
     ) {
       throw new BadRequestException('Invalid deterministic partial result');
     }
+  }
+
+  private assertPartialContinuation(
+    partial: DeterministicPartialResult,
+  ): void {
     const loopPartial = partial.trigger === 'exact_tool_repeat_persisted';
     if (
       (loopPartial &&
@@ -337,6 +348,11 @@ export class ExecutionCompletionValidator {
     ) {
       throw new BadRequestException('Invalid deterministic partial result');
     }
+  }
+
+  private assertPartialOperations(
+    partial: DeterministicPartialResult,
+  ): void {
     for (const item of partial.completedOperations) {
       if (
         !item ||
