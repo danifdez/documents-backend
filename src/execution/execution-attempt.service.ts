@@ -1708,12 +1708,7 @@ export class ExecutionAttemptService {
     input: Pick<GrantExecutionStepAttemptInput, 'workerId' | 'leaseDurationMs'>,
   ): Promise<ExecutionStepAttemptEntity> {
     const now = new Date();
-    if (step.status !== ExecutionStepStatus.READY) {
-      throw new ConflictException('step_not_ready');
-    }
-    if (step.availableAt > now || (step.deadline && step.deadline <= now)) {
-      throw new ConflictException('step_not_available');
-    }
+    this.assertStepClaimable(step, now);
     const executionRepo = manager.getRepository(ExecutionEntity);
     const execution = await executionRepo.findOne({
       where: { executionId: step.executionId },
@@ -1730,16 +1725,7 @@ export class ExecutionAttemptService {
     if (execution.cancellationRequestedAt) {
       throw new ConflictException('execution_cancellation_requested');
     }
-    if (
-      step.stepKind === ExecutionStepKind.INFERENCE &&
-      isAgentLoopTaskType(execution.taskType) &&
-      !['context-input-map', 'context-input-reduce'].includes(
-        readString(step.work?.taskType),
-      ) &&
-      !step.budgetReservationId
-    ) {
-      throw new ConflictException('operation_budget_not_reserved');
-    }
+    this.assertOperationBudgetReserved(execution, step);
     await this.lockResourceKeys(manager, step.resourceKeys);
     if (await this.hasResourceConflict(manager, step)) {
       throw new ConflictException('resource_conflict');
@@ -1771,21 +1757,13 @@ export class ExecutionAttemptService {
     });
     await attemptRepo.save(attempt);
     const operationRepo = manager.getRepository(ExecutionOperationEntity);
-    const operation = await operationRepo.findOne({
-      where: { operationId: step.operationId },
-      lock: { mode: 'pessimistic_write' },
-    });
-    if (operation?.stepId !== step.stepId) {
-      throw new ConflictException('operation_not_found');
-    }
-    if (
-      ![
-        ExecutionOperationStatus.PLANNED,
-        ExecutionOperationStatus.PREPARED,
-      ].includes(operation.status)
-    ) {
-      throw new ConflictException('operation_not_dispatchable');
-    }
+    const operation = this.requireDispatchableOperation(
+      await operationRepo.findOne({
+        where: { operationId: step.operationId },
+        lock: { mode: 'pessimistic_write' },
+      }),
+      step.stepId,
+    );
     operation.status = ExecutionOperationStatus.DISPATCHED;
     operation.currentAttemptId = attempt.attemptId;
     operation.finishedAt = null;
@@ -1807,6 +1785,49 @@ export class ExecutionAttemptService {
     );
     await executionRepo.save(execution);
     return attempt;
+  }
+
+  private assertStepClaimable(step: ExecutionStepEntity, now: Date): void {
+    if (step.status !== ExecutionStepStatus.READY) {
+      throw new ConflictException('step_not_ready');
+    }
+    if (step.availableAt > now || (step.deadline && step.deadline <= now)) {
+      throw new ConflictException('step_not_available');
+    }
+  }
+
+  private assertOperationBudgetReserved(
+    execution: ExecutionEntity,
+    step: ExecutionStepEntity,
+  ): void {
+    if (
+      step.stepKind === ExecutionStepKind.INFERENCE &&
+      isAgentLoopTaskType(execution.taskType) &&
+      !['context-input-map', 'context-input-reduce'].includes(
+        readString(step.work?.taskType),
+      ) &&
+      !step.budgetReservationId
+    ) {
+      throw new ConflictException('operation_budget_not_reserved');
+    }
+  }
+
+  private requireDispatchableOperation(
+    operation: ExecutionOperationEntity | null,
+    stepId: string,
+  ): ExecutionOperationEntity {
+    if (operation?.stepId !== stepId) {
+      throw new ConflictException('operation_not_found');
+    }
+    if (
+      ![
+        ExecutionOperationStatus.PLANNED,
+        ExecutionOperationStatus.PREPARED,
+      ].includes(operation.status)
+    ) {
+      throw new ConflictException('operation_not_dispatchable');
+    }
+    return operation;
   }
 
   private async appendOperationStarted(
