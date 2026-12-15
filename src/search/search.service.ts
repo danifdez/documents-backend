@@ -665,22 +665,29 @@ export class SearchService {
         bibliographyCitationForms(entry),
       );
       if (matched.length > 0) {
-        matches.push({
-          id: entry.id,
-          citeKey: entry.citeKey ?? null,
-          title: entry.title ?? null,
-          creators: entry.creators ?? null,
-          year: entry.year ?? null,
-          journal: entry.journal ?? null,
-          publisher: entry.publisher ?? null,
-          doi: entry.doi ?? null,
-          url: entry.url ?? null,
-          matchedTerms: [...new Set(matched.map((m) => m.term))],
-          matchKinds: [...new Set(matched.map((m) => m.kind))],
-        });
+        matches.push(this.toBibliographyMatch(entry, matched));
       }
     }
     return matches;
+  }
+
+  private toBibliographyMatch(
+    entry: any,
+    matched: ReturnType<typeof matchTaggedTermsInText>,
+  ): PageBibliographyMatch {
+    return {
+      id: entry.id,
+      citeKey: entry.citeKey ?? null,
+      title: entry.title ?? null,
+      creators: entry.creators ?? null,
+      year: entry.year ?? null,
+      journal: entry.journal ?? null,
+      publisher: entry.publisher ?? null,
+      doi: entry.doi ?? null,
+      url: entry.url ?? null,
+      matchedTerms: [...new Set(matched.map((m) => m.term))],
+      matchKinds: [...new Set(matched.map((m) => m.kind))],
+    };
   }
 
   /**
