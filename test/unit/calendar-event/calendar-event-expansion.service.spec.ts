@@ -163,4 +163,94 @@ describe('CalendarEventExpansionService', () => {
     expect(r[1].occurrenceStart.toISOString()).toBe('2026-03-29T20:00:00.000Z');
     expect(r[2].occurrenceStart.toISOString()).toBe('2026-03-30T20:00:00.000Z');
   });
+
+  it('uses the UTC window and UTC UNTIL for a local recurrence', () => {
+    const ev = makeEvent({
+      startDate: new Date('2026-03-28T21:00:00Z'),
+      recurrenceRule: 'FREQ=DAILY;UNTIL=20260329T200000Z',
+      alarm: { offsetMinutes: -15 },
+    });
+    const instant = new Date('2026-03-29T20:00:00Z');
+    const [occurrence] = svc.expand(
+      ev,
+      instant,
+      instant,
+      'Europe/Madrid',
+      new Set([instant.toISOString()]),
+    );
+    expect(occurrence.occurrenceStart).toEqual(instant);
+    expect(occurrence.completed).toBe(true);
+    expect(occurrence.alarmTriggerAt).toEqual(new Date('2026-03-29T19:45:00Z'));
+    expect(
+      svc.expand(
+        ev,
+        new Date('2026-03-29T20:00:00.001Z'),
+        new Date('2026-04-02T00:00:00Z'),
+        'Europe/Madrid',
+      ),
+    ).toEqual([]);
+  });
+
+  it('keeps the local hour when daylight saving ends west of UTC', () => {
+    const ev = makeEvent({
+      startDate: new Date('2026-10-31T13:00:00Z'),
+      recurrenceRule: 'FREQ=DAILY;COUNT=3',
+    });
+    const occurrences = svc.expand(
+      ev,
+      new Date('2026-10-31T13:00:00Z'),
+      new Date('2026-11-02T14:00:00Z'),
+      'America/New_York',
+    );
+    expect(occurrences.map((o) => o.occurrenceStart.toISOString())).toEqual([
+      '2026-10-31T13:00:00.000Z',
+      '2026-11-01T14:00:00.000Z',
+      '2026-11-02T14:00:00.000Z',
+    ]);
+  });
+
+  it('preserves the selected instant when the first local hour repeats', () => {
+    const ev = makeEvent({
+      startDate: new Date('2026-10-25T01:30:00Z'),
+      recurrenceRule: 'FREQ=DAILY;COUNT=2',
+    });
+    const occurrences = svc.expand(
+      ev,
+      new Date('2026-10-25T00:00:00Z'),
+      new Date('2026-10-26T01:30:00Z'),
+      'Europe/Madrid',
+    );
+    expect(occurrences.map((o) => o.occurrenceStart.toISOString())).toEqual([
+      '2026-10-25T01:30:00.000Z',
+      '2026-10-26T01:30:00.000Z',
+    ]);
+  });
+
+  it('finds an event shifted across the spring gap in a narrow UTC window', () => {
+    const ev = makeEvent({
+      startDate: new Date('2026-03-28T01:30:00Z'),
+      recurrenceRule: 'FREQ=DAILY;COUNT=2',
+    });
+    const instant = new Date('2026-03-29T01:30:00Z');
+    const occurrences = svc.expand(ev, instant, instant, 'Europe/Madrid');
+    expect(occurrences.map((o) => o.occurrenceStart)).toEqual([instant]);
+  });
+
+  it('emits a single occurrence when hourly alarms overlap in the spring gap', () => {
+    const ev = makeEvent({
+      startDate: new Date('2026-03-29T00:30:00Z'),
+      recurrenceRule: 'FREQ=HOURLY;COUNT=4',
+    });
+    const occurrences = svc.expand(
+      ev,
+      new Date('2026-03-29T00:00:00Z'),
+      new Date('2026-03-29T03:00:00Z'),
+      'Europe/Madrid',
+    );
+    expect(occurrences.map((o) => o.occurrenceStart.toISOString())).toEqual([
+      '2026-03-29T00:30:00.000Z',
+      '2026-03-29T01:30:00.000Z',
+      '2026-03-29T02:30:00.000Z',
+    ]);
+  });
 });
