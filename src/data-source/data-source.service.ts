@@ -99,15 +99,22 @@ export class DataSourceService {
 
     if (dto.name !== undefined) ds.name = dto.name;
     if (dto.description !== undefined) ds.description = dto.description || null;
-    if (dto.config !== undefined) {
-      const mergedConfig = this.mergeConfig(ds.config, dto.config);
-      const errors = this.providerFactory
-        .getProvider(ds.providerType)
-        ?.validateConfig(mergedConfig);
-      if (errors?.length) {
-        throw new BadRequestException(`Invalid config: ${errors.join(', ')}`);
-      }
-      ds.config = mergedConfig;
+
+    {
+      const applyConfigUpdate = () => {
+        if (dto.config === undefined) return;
+
+        const mergedConfig = this.mergeConfig(ds.config, dto.config);
+        const errors = this.providerFactory
+          .getProvider(ds.providerType)
+          ?.validateConfig(mergedConfig);
+        if (errors?.length) {
+          throw new BadRequestException(`Invalid config: ${errors.join(', ')}`);
+        }
+        ds.config = mergedConfig;
+      };
+
+      applyConfigUpdate();
     }
     if (dto.credentials !== undefined) {
       ds.credentials = dto.credentials
