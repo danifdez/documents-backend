@@ -449,47 +449,52 @@ export class ExecutionAttemptService {
       const step = await manager.getRepository(ExecutionStepEntity).findOneBy({
         stepId: attempt.stepId,
       });
-      if (
-        step?.currentAttemptId !== attemptId ||
+      const isAttemptExpiredOrInactive = () =>
         attempt.leaseExpiresAt <= acknowledgedAt ||
         ![
           ExecutionStepAttemptStatus.LEASED,
           ExecutionStepAttemptStatus.RUNNING,
-        ].includes(attempt.status)
-      ) {
+        ].includes(attempt.status);
+      if (step?.currentAttemptId !== attemptId || isAttemptExpiredOrInactive()) {
         return ack('stale_attempt');
       }
       const execution = await manager
         .getRepository(ExecutionEntity)
         .findOneBy({ executionId: attempt.executionId });
       if (!execution) return ack('stale_attempt');
-      if (artifact.kind === INFERENCE_EXCHANGE_KIND) {
-        assertInferenceExchange(body, execution, step, attemptId);
-      }
-      const sensitiveCapture =
-        artifact.kind === INFERENCE_EXCHANGE_KIND ||
-        (artifact.kind === INFERENCE_RUNTIME_KIND &&
-          assertInferenceRuntimeCapture(body, execution, step, attemptId));
 
+      const validateAndDetectSensitiveCapture = () => {
+        if (artifact.kind === INFERENCE_EXCHANGE_KIND) {
+          assertInferenceExchange(body, execution, step, attemptId);
+        }
+        return (
+          artifact.kind === INFERENCE_EXCHANGE_KIND ||
+          (artifact.kind === INFERENCE_RUNTIME_KIND &&
+            assertInferenceRuntimeCapture(body, execution, step, attemptId))
+        );
+      };
+      const sensitiveCapture = validateAndDetectSensitiveCapture();
+
+      const acknowledgeExistingArtifact = (existing: ExecutionArtifactEntity) =>
+        existing.rootExecutionId === execution.rootExecutionId &&
+        existing.producedByAttemptId === attemptId &&
+        existing.kind === artifact.kind &&
+        existing.mediaType === artifact.mediaType &&
+        existing.contentHash === artifact.contentHash &&
+        Number(existing.size) === artifact.size
+          ? ack('duplicate')
+          : ack('artifact_conflict');
       const artifactRepo = manager.getRepository(ExecutionArtifactEntity);
       const existing = await artifactRepo.findOneBy({
         artifactId: artifact.artifactId,
       });
-      if (existing) {
-        return existing.rootExecutionId === execution.rootExecutionId &&
-          existing.producedByAttemptId === attemptId &&
-          existing.kind === artifact.kind &&
-          existing.mediaType === artifact.mediaType &&
-          existing.contentHash === artifact.contentHash &&
-          Number(existing.size) === artifact.size
-          ? ack('duplicate')
-          : ack('artifact_conflict');
-      }
-      if (
+      if (existing) return acknowledgeExistingArtifact(existing);
+
+      const isCancellationInEffect = () =>
         execution.status === ExecutionStatus.CANCELLED ||
         execution.cancellationRequestedAt ||
-        step.status === ExecutionStepStatus.CANCELLED
-      ) {
+        step.status === ExecutionStepStatus.CANCELLED;
+      if (isCancellationInEffect()) {
         return ack('stale_attempt');
       }
 
@@ -502,14 +507,17 @@ export class ExecutionAttemptService {
             rootExecutionId: execution.rootExecutionId,
           })
         : [];
-      if (inputArtifacts.length !== new Set(inputArtifactIds).size) {
-        throw new ConflictException('artifact_unavailable');
-      }
-      const inputSourceIds = [
-        ...new Set(
-          inputArtifacts.flatMap((input) => input.inputSourceIds ?? []),
-        ),
-      ];
+      const collectInputSourceIds = () => {
+        if (inputArtifacts.length !== new Set(inputArtifactIds).size) {
+          throw new ConflictException('artifact_unavailable');
+        }
+        return [
+          ...new Set(
+            inputArtifacts.flatMap((input) => input.inputSourceIds ?? []),
+          ),
+        ];
+      };
+      const inputSourceIds = collectInputSourceIds();
 
       await this.artifactStorage.save(manager, {
         artifactId: artifact.artifactId,
