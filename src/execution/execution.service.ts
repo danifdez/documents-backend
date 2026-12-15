@@ -803,32 +803,7 @@ export class ExecutionService {
     }
     return await this.dataSource.transaction(async (manager) => {
       const executions = manager.getRepository(ExecutionEntity);
-      const parentRef = await executions.findOneBy({
-        executionId: parentExecutionId,
-      });
-      if (!parentRef) throw new NotFoundException('Parent execution not found');
-      const root = await executions.findOne({
-        where: {
-          executionId: parentRef.rootExecutionId,
-          rootExecutionId: parentRef.rootExecutionId,
-        },
-        lock: { mode: 'pessimistic_write' },
-      });
-      if (!root) throw new NotFoundException('Root execution not found');
-      const parent =
-        parentRef.executionId === root.executionId
-          ? root
-          : await executions.findOne({
-              where: {
-                executionId: parentRef.executionId,
-                rootExecutionId: root.executionId,
-              },
-              lock: { mode: 'pessimistic_write' },
-            });
-      if (!parent) throw new NotFoundException('Parent execution not found');
-      if (root.cancellationRequestedAt || parent.cancellationRequestedAt) {
-        throw new ConflictException('execution_cancellation_requested');
-      }
+      const parent = await this.resolveChildParent(manager, parentExecutionId);
 
       const payload = withFinalizerIdentity(input.payload, idempotencyKey);
       const workPayload = withFinalizerIdentity(
@@ -867,6 +842,40 @@ export class ExecutionService {
         work,
       });
     });
+  }
+
+  private async resolveChildParent(
+    manager: EntityManager,
+    parentExecutionId: string,
+  ): Promise<ExecutionEntity> {
+    const executions = manager.getRepository(ExecutionEntity);
+    const parentRef = await executions.findOneBy({
+      executionId: parentExecutionId,
+    });
+    if (!parentRef) throw new NotFoundException('Parent execution not found');
+    const root = await executions.findOne({
+      where: {
+        executionId: parentRef.rootExecutionId,
+        rootExecutionId: parentRef.rootExecutionId,
+      },
+      lock: { mode: 'pessimistic_write' },
+    });
+    if (!root) throw new NotFoundException('Root execution not found');
+    const parent =
+      parentRef.executionId === root.executionId
+        ? root
+        : await executions.findOne({
+            where: {
+              executionId: parentRef.executionId,
+              rootExecutionId: root.executionId,
+            },
+            lock: { mode: 'pessimistic_write' },
+          });
+    if (!parent) throw new NotFoundException('Parent execution not found');
+    if (root.cancellationRequestedAt || parent.cancellationRequestedAt) {
+      throw new ConflictException('execution_cancellation_requested');
+    }
+    return parent;
   }
 
   async createForChat<TExecutionKind extends keyof ChatCreationPayloadByKind>(
