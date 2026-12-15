@@ -99,6 +99,10 @@ export class SafeUrlService {
     }
     const [a, b, c] = octets;
 
+    return this.isBlockedIPv4Prefix(a, b) || this.isBlockedIPv4Subnet(a, b, c);
+  }
+
+  private isBlockedIPv4Prefix(a: number, b: number): boolean {
     switch (a) {
       case 0:
       case 10:
@@ -110,15 +114,26 @@ export class SafeUrlService {
         return b === 254;
       case 172:
         return b >= 16 && b <= 31;
+      default:
+        return a >= 224;
+    }
+  }
+
+  private isBlockedIPv4Subnet(a: number, b: number, c: number): boolean {
+    switch (a) {
       case 192:
-        return b === 168 || (b === 0 && (c === 0 || c === 2));
+        return this.isBlockedIPv4Subnet192(b, c);
       case 198:
         return b === 18 || b === 19 || (b === 51 && c === 100);
       case 203:
         return b === 0 && c === 113;
       default:
-        return a >= 224;
+        return false;
     }
+  }
+
+  private isBlockedIPv4Subnet192(b: number, c: number): boolean {
+    return b === 168 || (b === 0 && (c === 0 || c === 2));
   }
 
   private isPrivateIPv6(address: string): boolean {
