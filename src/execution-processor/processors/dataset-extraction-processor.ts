@@ -20,6 +20,41 @@ export class DatasetExtractionProcessor implements ExecutionProcessor {
     return taskType === 'dataset.extract-row';
   }
 
+  private evaluateExtractionResult(execution: ExecutionEntity) {
+    const result = execution.result as {
+      data?: Record<string, unknown>;
+      cellMetadata?: Record<string, CellAnchor>;
+      model?: string;
+      promptVersion?: string;
+    } | null;
+    const executionError = execution.error as Record<string, unknown> | null;
+
+    if (execution.phase === 'domain_failure_finalization') {
+      const failureMessage =
+        typeof executionError?.message === 'string'
+          ? executionError.message
+          : 'Dataset extraction failed';
+      return { result, status: 'failed' as const, failureMessage };
+    }
+
+    if (
+      !result?.data ||
+      typeof result.data !== 'object' ||
+      Array.isArray(result.data) ||
+      !result.cellMetadata ||
+      typeof result.cellMetadata !== 'object' ||
+      Array.isArray(result.cellMetadata)
+    ) {
+      return {
+        result,
+        status: 'failed' as const,
+        failureMessage: 'Invalid dataset extraction result',
+      };
+    }
+
+    return { result, status: 'extracted' as const, failureMessage: null };
+  }
+
   async process(execution: ExecutionEntity): Promise<any> {
     const payload = (execution.payload || {}) as {
       datasetId?: number;
@@ -40,35 +75,8 @@ export class DatasetExtractionProcessor implements ExecutionProcessor {
       return { success: false, message: 'Invalid payload' };
     }
 
-    const result = execution.result as {
-      data?: Record<string, unknown>;
-      cellMetadata?: Record<string, CellAnchor>;
-      model?: string;
-      promptVersion?: string;
-    } | null;
-    const executionError = execution.error as Record<string, unknown> | null;
-    let status: 'extracted' | 'failed';
-    let failureMessage: string | null = null;
-
-    if (execution.phase === 'domain_failure_finalization') {
-      failureMessage =
-        typeof executionError?.message === 'string'
-          ? executionError.message
-          : 'Dataset extraction failed';
-      status = 'failed';
-    } else if (
-      !result?.data ||
-      typeof result.data !== 'object' ||
-      Array.isArray(result.data) ||
-      !result.cellMetadata ||
-      typeof result.cellMetadata !== 'object' ||
-      Array.isArray(result.cellMetadata)
-    ) {
-      failureMessage = 'Invalid dataset extraction result';
-      status = 'failed';
-    } else {
-      status = 'extracted';
-    }
+    const { result, status, failureMessage } =
+      this.evaluateExtractionResult(execution);
 
     try {
       await this.effectJournal.runVerified(
