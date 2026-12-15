@@ -1425,6 +1425,43 @@ export class ExecutionService {
     options?: ExecutionStatusUpdateOptions,
     manager?: EntityManager,
   ): Promise<ExecutionEntity | null> {
+    const applyStatusUpdate = (execution: ExecutionEntity): void => {
+      if (status === ExecutionStatus.WAITING) {
+        throw new ConflictException('waiting_requires_durable_condition');
+      }
+      execution.status = status;
+      execution.waitReason = null;
+      execution.waitCondition = null;
+      execution.resumePhase = null;
+      execution.waitExpiresAt = null;
+      if (status === ExecutionStatus.QUEUED) {
+        execution.phase = null;
+      }
+      if (options?.phase !== undefined) execution.phase = options.phase;
+    };
+
+    const buildStateChangePayload = (
+      execution: ExecutionEntity,
+      previousStatus: ExecutionStatus,
+      terminal: boolean,
+    ) => ({
+      from: previousStatus,
+      to: status,
+      phase: execution.phase ?? undefined,
+      ...(terminal
+        ? {
+            completionKind: execution.completionKind,
+            completionReason: execution.completionReason,
+            result: execution.result,
+            error: execution.error,
+          }
+        : {}),
+      reason:
+        status === ExecutionStatus.CANCELLED
+          ? execution.cancellationReason
+          : undefined,
+    });
+
     const transition = async (manager: EntityManager) => {
       const executionRepo = manager.getRepository(ExecutionEntity);
       const eventRepo = manager.getRepository(ExecutionEventEntity);
@@ -1442,18 +1479,7 @@ export class ExecutionService {
       const root = await this.lockExecutionRoot(executionRepo, execution);
 
       const previousStatus = execution.status;
-      if (status === ExecutionStatus.WAITING) {
-        throw new ConflictException('waiting_requires_durable_condition');
-      }
-      execution.status = status;
-      execution.waitReason = null;
-      execution.waitCondition = null;
-      execution.resumePhase = null;
-      execution.waitExpiresAt = null;
-      if (status === ExecutionStatus.QUEUED) {
-        execution.phase = null;
-      }
-      if (options?.phase !== undefined) execution.phase = options.phase;
+      applyStatusUpdate(execution);
       const terminal = TERMINAL_STATES.has(status);
       let conversationMessage: ChatMessageEntity | null = null;
       if (terminal) {
@@ -1483,23 +1509,7 @@ export class ExecutionService {
         {
           eventType: 'execution.state_changed',
           payloadSchema: 'execution.state_changed/1',
-          payload: {
-            from: previousStatus,
-            to: status,
-            phase: execution.phase ?? undefined,
-            ...(terminal
-              ? {
-                  completionKind: execution.completionKind,
-                  completionReason: execution.completionReason,
-                  result: execution.result,
-                  error: execution.error,
-                }
-              : {}),
-            reason:
-              status === ExecutionStatus.CANCELLED
-                ? execution.cancellationReason
-                : undefined,
-          },
+          payload: buildStateChangePayload(execution, previousStatus, terminal),
           actor: { type: 'system' },
           executionId: execution.executionId,
           turnId: execution.turnId,
