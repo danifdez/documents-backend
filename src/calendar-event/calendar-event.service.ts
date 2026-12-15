@@ -191,6 +191,30 @@ export class CalendarEventService {
     dto: UpdateCalendarEventDto,
   ): Promise<CalendarEventEntity | null> {
     const data: Partial<CalendarEventEntity> = {};
+    this.applyDefinedFields(dto, data);
+
+    if (dto.projectId !== undefined)
+      data.project = dto.projectId ? ({ id: dto.projectId } as any) : null;
+    const event = await this.repository.preload({ id, ...data });
+    if (!event) return null;
+    return await this.repository.save(event);
+  }
+
+  private applyDefinedFields(
+    dto: Pick<
+      UpdateCalendarEventDto,
+      | 'title'
+      | 'description'
+      | 'startDate'
+      | 'endDate'
+      | 'color'
+      | 'allDay'
+      | 'recurrenceRule'
+      | 'alarm'
+      | 'trackCompletion'
+    >,
+    data: Partial<CalendarEventEntity>,
+  ): void {
     if (dto.title !== undefined) data.title = dto.title;
     if (dto.description !== undefined) data.description = dto.description;
     if (dto.startDate !== undefined) data.startDate = dto.startDate;
@@ -202,11 +226,6 @@ export class CalendarEventService {
     if (dto.alarm !== undefined) data.alarm = dto.alarm;
     if (dto.trackCompletion !== undefined)
       data.trackCompletion = dto.trackCompletion;
-    if (dto.projectId !== undefined)
-      data.project = dto.projectId ? ({ id: dto.projectId } as any) : null;
-    const event = await this.repository.preload({ id, ...data });
-    if (!event) return null;
-    return await this.repository.save(event);
   }
 
   async globalSearch(searchTerm: string, projectId?: number): Promise<any[]> {
