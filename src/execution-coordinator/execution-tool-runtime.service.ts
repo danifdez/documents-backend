@@ -629,6 +629,21 @@ export class ExecutionToolRuntimeService {
     }
   }
 
+  private workspaceDispositionWithoutApply(
+    observation: WorkspaceFileEffectObservation,
+    recoveryOnly: boolean,
+  ): 'inconclusive' | 'verified' | 'continue' | null {
+    if (
+      observation.effectStatus === 'applied' ||
+      observation.effectStatus === 'inconclusive' ||
+      observation.reason === 'workspace_file_exists' ||
+      observation.reason === 'workspace_file_already_absent'
+    ) {
+      return this.workspaceObservationDisposition(observation);
+    }
+    return recoveryOnly ? 'continue' : null;
+  }
+
   private async runWorkspaceFileEffect(
     assignment: StepAssignment,
     plan: ToolPlanContract,
@@ -681,18 +696,15 @@ export class ExecutionToolRuntimeService {
       current,
       body,
     );
-    const terminalWithoutApply =
-      observation.effectStatus === 'applied' ||
-      observation.effectStatus === 'inconclusive' ||
-      observation.reason === 'workspace_file_exists' ||
-      observation.reason === 'workspace_file_already_absent';
-    if (terminalWithoutApply || recoveryOnly) {
+    const disposition = this.workspaceDispositionWithoutApply(
+      observation,
+      recoveryOnly,
+    );
+    if (disposition !== null) {
       await this.effectJournal.recordExternalObservation(
         intent,
         observation,
-        terminalWithoutApply
-          ? this.workspaceObservationDisposition(observation)
-          : 'continue',
+        disposition,
       );
       return observation;
     }
