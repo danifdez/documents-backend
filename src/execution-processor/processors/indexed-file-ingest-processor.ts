@@ -36,6 +36,22 @@ export class IndexedFileIngestProcessor implements ExecutionProcessor {
     return taskType === this.TASK_TYPE;
   }
 
+  private validatePointCounts(
+    chunks: number,
+    pointCount: number,
+    actualPointCount: number,
+  ): void {
+    if (
+      !Number.isInteger(chunks) ||
+      chunks < 0 ||
+      !Number.isInteger(pointCount) ||
+      pointCount !== chunks ||
+      actualPointCount !== pointCount
+    ) {
+      throw new Error('indexed-file-ingest result has invalid point artifacts');
+    }
+  }
+
   async process(execution: ExecutionEntity): Promise<any> {
     const indexedFileId = Number(execution.payload['indexedFileId']);
     if (!indexedFileId) {
@@ -81,15 +97,7 @@ export class IndexedFileIngestProcessor implements ExecutionProcessor {
       }
       return document.points as VectorPointInput[];
     });
-    if (
-      !Number.isInteger(chunks) ||
-      chunks < 0 ||
-      !Number.isInteger(pointCount) ||
-      pointCount !== chunks ||
-      points.length !== pointCount
-    ) {
-      throw new Error('indexed-file-ingest result has invalid point artifacts');
-    }
+    this.validatePointCounts(chunks, pointCount, points.length);
     const ownerTag = `${file.ownerType}:${file.ownerId}`;
     try {
       await this.effectJournal.runVerified(
