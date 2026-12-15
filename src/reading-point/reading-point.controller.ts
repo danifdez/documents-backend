@@ -48,6 +48,17 @@ export class ReadingPointController {
     @Body() dto: CreateReadingPointDto,
   ): Promise<ReadingPointEntity> {
     const pointData: Partial<ReadingPointEntity> = {
+      ...this.buildPointData(dto),
+      ...this.resolveTarget(dto),
+    };
+
+    return await this.readingPointService.create(pointData);
+  }
+
+  private buildPointData(
+    dto: CreateReadingPointDto,
+  ): Partial<ReadingPointEntity> {
+    return {
       kind: dto.kind ?? 'section',
       label: dto.label ?? null,
       fragmentId: dto.fragmentId ?? null,
@@ -57,14 +68,18 @@ export class ReadingPointController {
       position: dto.position ?? 0,
       ratio: dto.ratio ?? 0,
     };
+  }
 
+  private resolveTarget(
+    dto: CreateReadingPointDto,
+  ): Partial<ReadingPointEntity> {
     if (dto.doc) {
-      pointData.doc = { id: dto.doc } as any;
-    } else if (dto.resource) {
-      pointData.resource = { id: dto.resource } as any;
+      return { doc: { id: dto.doc } as any };
     }
-
-    return await this.readingPointService.create(pointData);
+    if (dto.resource) {
+      return { resource: { id: dto.resource } as any };
+    }
+    return {};
   }
 
   @Patch(':id')
