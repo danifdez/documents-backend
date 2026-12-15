@@ -113,17 +113,9 @@ export class ExecutionStreamService {
       body.length > 256 * 1024
     )
       throw new BadRequestException('Invalid stream input');
-    return await this.source.transaction(async (manager) => {
-      const repo = manager.getRepository(ExecutionEntity);
-      const current = await repo.findOne({
-        where: {
-          executionId,
-          rootExecutionId: executionId,
-          ownerPrincipal: scope.ownerPrincipal,
-          taskType,
-        },
-        lock: { mode: 'pessimistic_write' },
-      });
+    const requireCaptureAccess = (
+      current: ExecutionEntity | null | undefined,
+    ) => {
       if (!current) throw new NotFoundException('Stream execution not found');
       const grant = (
         current.payload as {
@@ -147,6 +139,20 @@ export class ExecutionStreamService {
         )
       )
         throw new ForbiddenException('Stream capture is not authorized');
+      return { current, grant };
+    };
+    return await this.source.transaction(async (manager) => {
+      const repo = manager.getRepository(ExecutionEntity);
+      const execution = await repo.findOne({
+        where: {
+          executionId,
+          rootExecutionId: executionId,
+          ownerPrincipal: scope.ownerPrincipal,
+          taskType,
+        },
+        lock: { mode: 'pessimistic_write' },
+      });
+      const { current, grant } = requireCaptureAccess(execution);
       if (
         current.status !== ExecutionStatus.RUNNING ||
         current.cancellationRequestedAt
