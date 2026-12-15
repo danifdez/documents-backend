@@ -85,39 +85,55 @@ export class CalendarEventSchedulerService {
     // Holgura amplia para cubrir offsets negativos.
     const expandFrom = new Date(previousTick.getTime() - 7 * 24 * 60 * 60_000);
     const expandTo = new Date(now.getTime() + 7 * 24 * 60 * 60_000);
+    const tickWindow = { expandFrom, expandTo, serverTz, previousTick, now };
 
     for (const event of candidates) {
-      if (!event.alarm) continue;
-      const occurrences = this.expandAlarmOccurrences(
-        event,
-        expandFrom,
-        expandTo,
-        serverTz,
-      );
-      for (const o of occurrences) {
-        if (
-          !o.alarmTriggerAt ||
-          o.alarmTriggerAt <= previousTick ||
-          o.alarmTriggerAt > now
-        )
-          continue;
-        const item: AlarmItem = {
-          eventId: event.id,
-          occurrenceStart: o.occurrenceStart.toISOString(),
-          title: event.title,
-          alarmLabel: event.alarm.label ?? null,
-          trackCompletion: event.trackCompletion,
-        };
-        const delay = now.getTime() - o.alarmTriggerAt.getTime();
-        if (delay > LOST_THRESHOLD_MS) lost.push(item);
-        else recent.push(item);
-      }
+      this.collectEventAlarms(event, tickWindow, recent, lost);
     }
 
     for (const item of recent) this.gateway.sendCalendarAlarm(item);
     const filteredLost = await this.filterAlreadyCompleted(lost);
     if (filteredLost.length > 0)
       this.gateway.sendCalendarMissed({ items: filteredLost });
+  }
+
+  private collectEventAlarms(
+    event: CalendarEventEntity,
+    tickWindow: {
+      expandFrom: Date;
+      expandTo: Date;
+      serverTz: string;
+      previousTick: Date;
+      now: Date;
+    },
+    recent: AlarmItem[],
+    lost: AlarmItem[],
+  ): void {
+    if (!event.alarm) return;
+    const occurrences = this.expandAlarmOccurrences(
+      event,
+      tickWindow.expandFrom,
+      tickWindow.expandTo,
+      tickWindow.serverTz,
+    );
+    for (const o of occurrences) {
+      if (
+        !o.alarmTriggerAt ||
+        o.alarmTriggerAt <= tickWindow.previousTick ||
+        o.alarmTriggerAt > tickWindow.now
+      )
+        continue;
+      const item: AlarmItem = {
+        eventId: event.id,
+        occurrenceStart: o.occurrenceStart.toISOString(),
+        title: event.title,
+        alarmLabel: event.alarm.label ?? null,
+        trackCompletion: event.trackCompletion,
+      };
+      const delay = tickWindow.now.getTime() - o.alarmTriggerAt.getTime();
+      if (delay > LOST_THRESHOLD_MS) lost.push(item);
+      else recent.push(item);
+    }
   }
 
   private expandAlarmOccurrences(
