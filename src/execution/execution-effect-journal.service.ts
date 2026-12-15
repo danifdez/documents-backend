@@ -54,6 +54,23 @@ export class ExecutionEffectJournalService {
     return existing.observation;
   }
 
+  private verifiedReplayObservation(
+    existing: ExecutionEffectJournalEntity,
+    input: VerifiedExecutionEffectInput,
+    intentHash: string,
+  ): Record<string, unknown> {
+    if (
+      existing.effectType !== input.effectType ||
+      existing.resourceKey !== input.resourceKey ||
+      existing.intentHash !== intentHash ||
+      existing.status !== 'verified' ||
+      !existing.observation
+    ) {
+      throw new Error('execution_effect_journal_conflict');
+    }
+    return existing.observation;
+  }
+
   runVerified(
     input: VerifiedExecutionEffectInput,
     applyAndVerify: (
@@ -77,16 +94,14 @@ export class ExecutionEffectJournalService {
         lock: { mode: 'pessimistic_write' },
       });
       if (existing) {
-        if (
-          existing.effectType !== input.effectType ||
-          existing.resourceKey !== input.resourceKey ||
-          existing.intentHash !== intentHash ||
-          existing.status !== 'verified' ||
-          !existing.observation
-        ) {
-          throw new Error('execution_effect_journal_conflict');
-        }
-        return { applied: false, observation: existing.observation };
+        return {
+          applied: false,
+          observation: this.verifiedReplayObservation(
+            existing,
+            input,
+            intentHash,
+          ),
+        };
       }
 
       const journal = repository.create({
