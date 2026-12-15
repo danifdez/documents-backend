@@ -75,18 +75,10 @@ export class ExecutionConversationService {
     private readonly featureFlags: FeatureFlagService,
   ) {}
 
-  async finishConversationTurn(
+  private async loadLockedConversationTurn(
     manager: EntityManager,
     execution: ExecutionEntity,
-    status:
-      | ConversationTurnStatus.COMPLETED
-      | ConversationTurnStatus.FAILED
-      | ConversationTurnStatus.CANCELLED,
-    response?: { reply: string; error: string | null },
-  ): Promise<ChatMessageEntity | null> {
-    if (!isChatTurnTaskType(execution.taskType)) {
-      return null;
-    }
+  ) {
     if (!execution.sessionId || !execution.turnId) {
       throw new ConflictException('session_turn_mismatch');
     }
@@ -102,6 +94,25 @@ export class ExecutionConversationService {
       lock: { mode: 'pessimistic_write' },
     });
     if (!session || !turn) throw new ConflictException('session_turn_mismatch');
+
+    return { sessionRepo, turnRepo, session, turn };
+  }
+
+  async finishConversationTurn(
+    manager: EntityManager,
+    execution: ExecutionEntity,
+    status:
+      | ConversationTurnStatus.COMPLETED
+      | ConversationTurnStatus.FAILED
+      | ConversationTurnStatus.CANCELLED,
+    response?: { reply: string; error: string | null },
+  ): Promise<ChatMessageEntity | null> {
+    if (!isChatTurnTaskType(execution.taskType)) {
+      return null;
+    }
+
+    const { sessionRepo, turnRepo, session, turn } =
+      await this.loadLockedConversationTurn(manager, execution);
 
     if (
       turn.status !== ConversationTurnStatus.ACTIVE ||
