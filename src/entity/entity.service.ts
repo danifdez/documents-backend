@@ -319,31 +319,33 @@ export class EntityService {
   }
 
   merge(sourceEntityId: number, targetEntityId: number): Promise<EntityEntity> {
+    function requireEntity(
+      entity: EntityEntity | null | undefined,
+      role: 'Source' | 'Target',
+      id: number,
+    ): EntityEntity {
+      if (!entity) {
+        throw new NotFoundException(`${role} entity with id ${id} not found`);
+      }
+      return entity;
+    }
+
     return this.repository.manager.transaction(async (manager) => {
       const repository = manager.getRepository(EntityEntity);
 
       // Find both entities (don't load resources relation as it's the inverse side)
-      const sourceEntity = await repository.findOne({
+      const source = await repository.findOne({
         where: { id: sourceEntityId },
         relations: { entityType: true },
       });
 
-      const targetEntity = await repository.findOne({
+      const target = await repository.findOne({
         where: { id: targetEntityId },
         relations: { entityType: true },
       });
 
-      if (!sourceEntity) {
-        throw new NotFoundException(
-          `Source entity with id ${sourceEntityId} not found`,
-        );
-      }
-
-      if (!targetEntity) {
-        throw new NotFoundException(
-          `Target entity with id ${targetEntityId} not found`,
-        );
-      }
+      const sourceEntity = requireEntity(source, 'Source', sourceEntityId);
+      const targetEntity = requireEntity(target, 'Target', targetEntityId);
 
       // Merge aliases with locale information
       const sourceAliases = sourceEntity.aliases || [];
