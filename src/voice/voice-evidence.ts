@@ -162,15 +162,25 @@ function assertVoiceCall(value: any): void {
   integer(value.index, 128);
   if (!value.index || typeof value.final !== 'boolean') reject();
   hash(value.runtimeHash);
+  assertVoiceInput(value);
+  assertVoiceTimestamps(value);
+  if (value.phase === 'failed' && value.errorCode !== 'voice_processing_failed')
+    reject();
+  if (value.phase === 'completed') assertCompletedVoiceCall(value);
+}
+
+function assertVoiceInput(value: any): void {
   keys(value.input, ['sha256', 'bytes', 'chunks']);
   hash(value.input.sha256);
   integer(value.input.bytes, 32 * 1024 * 1024);
   integer(value.input.chunks, 4096);
   if (!value.input.bytes || !value.input.chunks) reject();
-  for (const name of [
-    'startedAt',
-    ...(value.phase === 'started' ? [] : ['finishedAt']),
-  ]) {
+}
+
+function assertVoiceTimestamps(value: any): void {
+  const fields =
+    value.phase === 'started' ? ['startedAt'] : ['startedAt', 'finishedAt'];
+  for (const name of fields) {
     if (
       typeof value[name] !== 'string' ||
       value[name].length > 40 ||
@@ -184,9 +194,6 @@ function assertVoiceCall(value: any): void {
     Date.parse(value.finishedAt) < Date.parse(value.startedAt)
   )
     reject();
-  if (value.phase === 'failed' && value.errorCode !== 'voice_processing_failed')
-    reject();
-  if (value.phase === 'completed') assertCompletedVoiceCall(value);
 }
 
 function assertCompletedVoiceCall(value: any): void {
