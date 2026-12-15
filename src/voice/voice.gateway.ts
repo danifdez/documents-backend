@@ -133,32 +133,47 @@ export class VoiceGateway
       });
     return connection.pending;
   }
+  private isInvalidStartInput(
+    input?: { requestId?: string; mediaType?: string },
+  ): boolean {
+    if (input === undefined) {
+      return false;
+    }
+    if (!input || typeof input !== 'object' || Array.isArray(input)) {
+      return true;
+    }
+    if (
+      Object.keys(input).some(
+        (key) => !['requestId', 'mediaType'].includes(key),
+      )
+    ) {
+      return true;
+    }
+    if (
+      input.mediaType !== undefined &&
+      ![
+        'audio/webm',
+        'audio/webm;codecs=opus',
+        'audio/ogg',
+        'audio/ogg;codecs=opus',
+        'audio/wav',
+      ].includes(input.mediaType)
+    ) {
+      return true;
+    }
+    return (
+      input.requestId !== undefined &&
+      (typeof input.requestId !== 'string' ||
+        !EXECUTION_UUID_PATTERN.test(input.requestId))
+    );
+  }
 
   @SubscribeMessage('voice:start')
   async onStart(
     @ConnectedSocket() client: Socket,
     @MessageBody() input?: { requestId?: string; mediaType?: string },
   ): Promise<void> {
-    if (
-      input !== undefined &&
-      (!input ||
-        typeof input !== 'object' ||
-        Array.isArray(input) ||
-        Object.keys(input).some(
-          (key) => !['requestId', 'mediaType'].includes(key),
-        ) ||
-        (input.mediaType !== undefined &&
-          ![
-            'audio/webm',
-            'audio/webm;codecs=opus',
-            'audio/ogg',
-            'audio/ogg;codecs=opus',
-            'audio/wav',
-          ].includes(input.mediaType)) ||
-        (input.requestId !== undefined &&
-          (typeof input.requestId !== 'string' ||
-            !EXECUTION_UUID_PATTERN.test(input.requestId))))
-    ) {
+    if (this.isInvalidStartInput(input)) {
       this.reject(client);
       return;
     }
