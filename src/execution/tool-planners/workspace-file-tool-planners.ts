@@ -223,23 +223,10 @@ function prepareWorkspaceFileSearch(
   );
 }
 
-function prepareWorkspaceFileWrite(
-  invocation: ToolInvocationContract,
-  execution: ExecutionEntity,
-): ToolPlanContract {
-  const owner = workingFolderOwner(execution);
-  const keys = Object.keys(invocation.arguments);
-  if (
-    keys.some(
-      (key) =>
-        !['filename', 'content', 'contentBase64', 'overwrite'].includes(key),
-    )
-  ) {
-    throw new BadRequestException('invalid_arguments');
-  }
-  const filename = normalizedFilename(invocation.arguments.filename);
-  const content = invocation.arguments.content;
-  const contentBase64 = invocation.arguments.contentBase64;
+function validateWorkspaceFileWriteContent(
+  content: unknown,
+  contentBase64: unknown,
+): void {
   if (
     (typeof content !== 'string' && typeof contentBase64 !== 'string') ||
     (typeof content === 'string' && typeof contentBase64 === 'string')
@@ -258,6 +245,26 @@ function prepareWorkspaceFileWrite(
   ) {
     throw new BadRequestException('invalid_arguments');
   }
+}
+
+function prepareWorkspaceFileWrite(
+  invocation: ToolInvocationContract,
+  execution: ExecutionEntity,
+): ToolPlanContract {
+  const owner = workingFolderOwner(execution);
+  const keys = Object.keys(invocation.arguments);
+  if (
+    keys.some(
+      (key) =>
+        !['filename', 'content', 'contentBase64', 'overwrite'].includes(key),
+    )
+  ) {
+    throw new BadRequestException('invalid_arguments');
+  }
+  const filename = normalizedFilename(invocation.arguments.filename);
+  const content = invocation.arguments.content;
+  const contentBase64 = invocation.arguments.contentBase64;
+  validateWorkspaceFileWriteContent(content, contentBase64);
   const overwrite = invocation.arguments.overwrite ?? false;
   if (typeof overwrite !== 'boolean') {
     throw new BadRequestException('invalid_arguments');
