@@ -358,6 +358,20 @@ export class DataSourceSyncService {
     touched: DatasetRecordEntity[],
     fullReplaceDatasetId: number | null,
   ): Promise<void> {
+    await this.assertSyncStatePersisted(manager, source, log);
+    if (!touched.length) return;
+    await this.assertTouchedRecordsPersisted(
+      manager,
+      touched,
+      fullReplaceDatasetId,
+    );
+  }
+
+  private async assertSyncStatePersisted(
+    manager: EntityManager,
+    source: DataSourceEntity,
+    log: DataSourceSyncLogEntity,
+  ): Promise<void> {
     const observedSource = await manager
       .getRepository(DataSourceEntity)
       .findOne({ where: { id: source.id }, relations: { dataset: true } });
@@ -377,7 +391,13 @@ export class DataSourceSyncService {
     ) {
       throw new Error('data_source_sync_effect_not_verified');
     }
-    if (!touched.length) return;
+  }
+
+  private async assertTouchedRecordsPersisted(
+    manager: EntityManager,
+    touched: DatasetRecordEntity[],
+    fullReplaceDatasetId: number | null,
+  ): Promise<void> {
     const observedRecords = fullReplaceDatasetId
       ? await manager.getRepository(DatasetRecordEntity).find({
           where: { dataset: { id: fullReplaceDatasetId } },
