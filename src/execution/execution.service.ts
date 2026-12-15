@@ -349,27 +349,54 @@ function recordInferenceMetadata(
 ): void {
   if (!inference || typeof inference !== 'object') return;
   const metadata = inference as Record<string, unknown>;
+  recordModelEvidence(evidence.models, operationId, metadata);
+  recordAdapterEvidence(evidence.adapters, operationId, metadata);
+  recordPromptEvidence(evidence.prompts, operationId, metadata);
+}
+
+function recordModelEvidence(
+  evidence: FingerprintEvidence,
+  operationId: string,
+  metadata: Record<string, unknown>,
+): void {
   const model = readString(metadata.effectiveModel);
   if (model && !['unreported', 'not_executed'].includes(model)) {
-    evidence.models.fingerprints.add(model);
-    evidence.models.operations.add(operationId);
+    evidence.fingerprints.add(model);
+    evidence.operations.add(operationId);
   }
-  if (Object.hasOwn(metadata, 'effectiveAdapter')) {
-    evidence.adapters.operations.add(operationId);
-    const adapter = readString(metadata.effectiveAdapter);
-    if (adapter) evidence.adapters.fingerprints.add(adapter);
-  }
+}
+
+function recordAdapterEvidence(
+  evidence: FingerprintEvidence,
+  operationId: string,
+  metadata: Record<string, unknown>,
+): void {
+  if (!Object.hasOwn(metadata, 'effectiveAdapter')) return;
+  evidence.operations.add(operationId);
+  const adapter = readString(metadata.effectiveAdapter);
+  if (adapter) evidence.fingerprints.add(adapter);
+}
+
+function recordPromptEvidence(
+  evidence: FingerprintEvidence,
+  operationId: string,
+  metadata: Record<string, unknown>,
+): void {
   const packages = metadata.effectivePromptPackages;
-  if (
+  if (isValidPromptPackages(packages)) {
+    evidence.operations.add(operationId);
+    for (const value of packages) evidence.fingerprints.add(value);
+  }
+}
+
+function isValidPromptPackages(packages: unknown): packages is string[] {
+  return (
     Array.isArray(packages) &&
     packages.length > 0 &&
     packages.every(
       (value): value is string => typeof value === 'string' && value.length > 0,
     )
-  ) {
-    evidence.prompts.operations.add(operationId);
-    for (const value of packages) evidence.prompts.fingerprints.add(value);
-  }
+  );
 }
 
 @Injectable()
