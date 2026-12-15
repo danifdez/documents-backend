@@ -984,23 +984,27 @@ export class ExecutionAttemptService {
         where: { executionId: step.executionId },
         lock: { mode: 'pessimistic_write' },
       });
-      const cancellationRequested = Boolean(execution?.cancellationRequestedAt);
-      const safelyReplayable = [
-        ExecutionOperationRecoveryClass.READ_ONLY_REPLAYABLE,
-        ExecutionOperationRecoveryClass.IDEMPOTENT,
-      ].includes(operation.recoveryClass);
-      if (cancellationRequested && safelyReplayable) {
-        assertStepTransition(step.status, ExecutionStepStatus.CANCELLED);
-        step.status = ExecutionStepStatus.CANCELLED;
-        operation.status = ExecutionOperationStatus.CANCELLED;
-        operation.finishedAt = now;
-        execution!.phase = 'terminal_pending_cancelled';
-        await executionRepo.save(execution!);
-      } else if (safelyReplayable) {
-        assertStepTransition(step.status, ExecutionStepStatus.READY);
-        step.status = ExecutionStepStatus.READY;
-        operation.status = ExecutionOperationStatus.PREPARED;
-      } else {
+
+      const applyExpiryOutcome = (): ExecutionEntity | null => {
+        const cancellationRequested = Boolean(execution?.cancellationRequestedAt);
+        const safelyReplayable = [
+          ExecutionOperationRecoveryClass.READ_ONLY_REPLAYABLE,
+          ExecutionOperationRecoveryClass.IDEMPOTENT,
+        ].includes(operation.recoveryClass);
+        if (cancellationRequested && safelyReplayable) {
+          assertStepTransition(step.status, ExecutionStepStatus.CANCELLED);
+          step.status = ExecutionStepStatus.CANCELLED;
+          operation.status = ExecutionOperationStatus.CANCELLED;
+          operation.finishedAt = now;
+          execution!.phase = 'terminal_pending_cancelled';
+          return execution!;
+        }
+        if (safelyReplayable) {
+          assertStepTransition(step.status, ExecutionStepStatus.READY);
+          step.status = ExecutionStepStatus.READY;
+          operation.status = ExecutionOperationStatus.PREPARED;
+          return null;
+        }
         assertStepTransition(step.status, ExecutionStepStatus.FAILED);
         const error = {
           code: 'effect_unknown',
@@ -1015,9 +1019,13 @@ export class ExecutionAttemptService {
         if (execution && !this.isTerminalExecution(execution.status)) {
           execution.phase = 'terminal_pending_failed';
           execution.error = error;
-          await executionRepo.save(execution);
+          return execution;
         }
-      }
+        return null;
+      };
+
+      const executionToSave = applyExpiryOutcome();
+      if (executionToSave) await executionRepo.save(executionToSave);
       await attemptRepo.save(attempt);
       await stepRepo.save(step);
       await operationRepo.save(operation);
