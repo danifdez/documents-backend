@@ -106,15 +106,7 @@ function prepareBrowserTask(
   );
 }
 
-function prepareBrowserRead(
-  invocation: ToolInvocationContract,
-): ToolPlanContract {
-  assertToolDataClassification(invocation);
-  const keys = Object.keys(invocation.arguments);
-  if (keys.some((key) => !['expectedUrl', 'maxChars'].includes(key))) {
-    throw new BadRequestException('invalid_arguments');
-  }
-  const rawExpectedUrl = invocation.arguments.expectedUrl;
+function parseBrowserReadExpectedUrl(rawExpectedUrl: unknown): string | null {
   if (
     rawExpectedUrl !== undefined &&
     rawExpectedUrl !== null &&
@@ -127,7 +119,11 @@ function prepareBrowserRead(
   if (expectedUrl && !isHttpUrl(expectedUrl)) {
     throw new BadRequestException('invalid_arguments');
   }
-  const requestedMaxChars = invocation.arguments.maxChars ?? 20_000;
+  return expectedUrl;
+}
+
+function parseBrowserReadMaxChars(rawMaxChars: unknown): number {
+  const requestedMaxChars = rawMaxChars ?? 20_000;
   if (
     !Number.isInteger(requestedMaxChars) ||
     Number(requestedMaxChars) < 1 ||
@@ -135,6 +131,23 @@ function prepareBrowserRead(
   ) {
     throw new BadRequestException('invalid_arguments');
   }
+  return Number(requestedMaxChars);
+}
+
+function prepareBrowserRead(
+  invocation: ToolInvocationContract,
+): ToolPlanContract {
+  assertToolDataClassification(invocation);
+  const keys = Object.keys(invocation.arguments);
+  if (keys.some((key) => !['expectedUrl', 'maxChars'].includes(key))) {
+    throw new BadRequestException('invalid_arguments');
+  }
+  const expectedUrl = parseBrowserReadExpectedUrl(
+    invocation.arguments.expectedUrl,
+  );
+  const requestedMaxChars = parseBrowserReadMaxChars(
+    invocation.arguments.maxChars,
+  );
   return buildToolPlan(
     invocation,
     {
