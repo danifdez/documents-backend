@@ -143,21 +143,8 @@ export class IndexedFileExtractionProcessor implements ExecutionProcessor {
     text: string,
     observation: Record<string, unknown>,
   ): Promise<{ success: false; reason: 'not_found' | 'stale' } | undefined> {
-    const ownerType = observation.ownerType;
-    const ownerId = Number(observation.ownerId);
-    const filename = observation.filename;
-    const checksum = observation.checksum;
-    if (
-      (ownerType !== 'assistant' && ownerType !== 'agent') ||
-      !Number.isInteger(ownerId) ||
-      ownerId <= 0 ||
-      typeof filename !== 'string' ||
-      typeof checksum !== 'string'
-    ) {
-      throw new Error('indexed_file_extraction_observation_invalid');
-    }
-    const normalizedOwnerType: IndexedFileOwnerType =
-      ownerType === 'assistant' ? 'assistant' : 'agent';
+    const { ownerType: normalizedOwnerType, ownerId, filename, checksum } =
+      this.parseVectorIngestObservation(observation);
     const current = await this.repository.findOne({
       where: { id: indexedFileId },
     });
@@ -187,5 +174,32 @@ export class IndexedFileExtractionProcessor implements ExecutionProcessor {
         causedByEventId: execution.lastEventId,
       },
     );
+  }
+
+  private parseVectorIngestObservation(observation: Record<string, unknown>): {
+    ownerType: IndexedFileOwnerType;
+    ownerId: number;
+    filename: string;
+    checksum: string;
+  } {
+    const ownerType = observation.ownerType;
+    const ownerId = Number(observation.ownerId);
+    const filename = observation.filename;
+    const checksum = observation.checksum;
+    if (
+      (ownerType !== 'assistant' && ownerType !== 'agent') ||
+      !Number.isInteger(ownerId) ||
+      ownerId <= 0 ||
+      typeof filename !== 'string' ||
+      typeof checksum !== 'string'
+    ) {
+      throw new Error('indexed_file_extraction_observation_invalid');
+    }
+    return {
+      ownerType: ownerType === 'assistant' ? 'assistant' : 'agent',
+      ownerId,
+      filename,
+      checksum,
+    };
   }
 }
