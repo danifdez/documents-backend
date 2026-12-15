@@ -713,36 +713,53 @@ export class VoiceService implements OnModuleInit, OnModuleDestroy {
     value: any,
   ): void {
     if (kind === 'stream_runtime') {
-      if (sequence !== 1 || session.runtimeHash)
-        throw new Error('Voice runtime order differs');
-    } else {
-      if (
-        value.runtimeHash !== session.runtimeHash ||
-        value.input.chunks > session.chunks ||
-        value.input.bytes > session.audioBytes
-      )
-        throw new Error('Voice evidence binding differs');
-      if (value.phase === 'started') {
-        if (session.pendingCall || value.index !== session.callIndex + 1)
-          throw new Error('Voice call order differs');
-      } else if (
-        !session.pendingCall ||
-        canonicalHash({
-          ...value,
-          phase: 'started',
-          decoded: undefined,
-          decodeUs: undefined,
-          inferenceUs: undefined,
-          parameters: undefined,
-          audioDurationUs: undefined,
-          audioAfterVadUs: undefined,
-          text: undefined,
-          finishedAt: undefined,
-          errorCode: undefined,
-        }) !== canonicalHash(session.pendingCall)
-      )
-        throw new Error('Voice call identity differs');
+      this.assertRuntimeEvidenceOrder(session, sequence);
+      return;
     }
+    this.assertEvidenceBinding(session, value);
+    this.assertCallContinuity(session, value);
+  }
+
+  private assertRuntimeEvidenceOrder(
+    session: VoiceSession,
+    sequence: number,
+  ): void {
+    if (sequence !== 1 || session.runtimeHash)
+      throw new Error('Voice runtime order differs');
+  }
+
+  private assertEvidenceBinding(session: VoiceSession, value: any): void {
+    if (
+      value.runtimeHash !== session.runtimeHash ||
+      value.input.chunks > session.chunks ||
+      value.input.bytes > session.audioBytes
+    )
+      throw new Error('Voice evidence binding differs');
+  }
+
+  private assertCallContinuity(session: VoiceSession, value: any): void {
+    if (value.phase === 'started') {
+      if (session.pendingCall || value.index !== session.callIndex + 1)
+        throw new Error('Voice call order differs');
+      return;
+    }
+    if (
+      !session.pendingCall ||
+      canonicalHash({
+        ...value,
+        phase: 'started',
+        decoded: undefined,
+        decodeUs: undefined,
+        inferenceUs: undefined,
+        parameters: undefined,
+        audioDurationUs: undefined,
+        audioAfterVadUs: undefined,
+        text: undefined,
+        finishedAt: undefined,
+        errorCode: undefined,
+      }) !== canonicalHash(session.pendingCall)
+    )
+      throw new Error('Voice call identity differs');
   }
 
   private async refreshWorkers() {
