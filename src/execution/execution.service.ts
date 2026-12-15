@@ -3303,11 +3303,7 @@ export class ExecutionService {
     rootExecutionId: string,
     event: ValidatedIncomingEvent,
   ): Promise<void> {
-    if (
-      event.eventType !== 'operation.started' &&
-      event.eventType !== 'operation.finished'
-    )
-      return;
+    if (!this.isOperationLifecycleEvent(event)) return;
     const { operationId, attemptId } = event;
     if (!operationId || !attemptId) {
       throw new BadRequestException('Operation and attempt ids are required');
@@ -3323,16 +3319,33 @@ export class ExecutionService {
       throw new ConflictException('Operation attempt already started');
     }
     if (event.eventType === 'operation.finished') {
-      if (!start)
-        throw new BadRequestException('Operation finish has no matching start');
-      if (finish)
-        throw new ConflictException('Operation attempt already finished');
-      const startedPayload = start.envelope.payload as Record<string, unknown>;
-      if (startedPayload.operationKind !== event.payload.operationKind) {
-        throw new BadRequestException(
-          'Operation kind changed within an attempt',
-        );
-      }
+      this.assertOperationFinishMatchesStart(start, finish, event);
+    }
+  }
+
+  private isOperationLifecycleEvent(event: ValidatedIncomingEvent): boolean {
+    return (
+      event.eventType === 'operation.started' ||
+      event.eventType === 'operation.finished'
+    );
+  }
+
+  private assertOperationFinishMatchesStart(
+    start: ExecutionEventEntity | undefined,
+    finish: boolean,
+    event: ValidatedIncomingEvent,
+  ): void {
+    if (!start) {
+      throw new BadRequestException('Operation finish has no matching start');
+    }
+    if (finish) {
+      throw new ConflictException('Operation attempt already finished');
+    }
+    const startedPayload = start.envelope.payload as Record<string, unknown>;
+    if (startedPayload.operationKind !== event.payload.operationKind) {
+      throw new BadRequestException(
+        'Operation kind changed within an attempt',
+      );
     }
   }
 
