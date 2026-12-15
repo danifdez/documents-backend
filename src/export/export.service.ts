@@ -146,29 +146,7 @@ export class ExportService {
     const baseName = this.getBaseName(
       resource.originalName || resource.name || `resource-${resource.id}`,
     );
-    const metadata = {
-      id: resource.id,
-      name: resource.name,
-      title: resource.title,
-      originalName: resource.originalName,
-      mimeType: resource.mimeType,
-      fileSize: resource.fileSize,
-      ...(includeProjectDetails ? { pages: resource.pages } : {}),
-      language: resource.language,
-      status: resource.status,
-      ...(includeProjectDetails
-        ? {
-            uploadDate: resource.uploadDate,
-            publicationDate: resource.publicationDate,
-            url: resource.url,
-            summary: resource.summary,
-            keyPoints: resource.keyPoints,
-            keywords: resource.keywords,
-            authors: resource.authors?.map(({ id, name }) => ({ id, name })),
-            entities: resource.entities?.map(({ id, name }) => ({ id, name })),
-          }
-        : {}),
-    };
+    const metadata = this.buildResourceMetadata(resource, includeProjectDetails);
     if (resource.path) {
       const buffer = await this.fileStorageService.getFile(resource.path);
       if (buffer) {
@@ -195,6 +173,35 @@ export class ExportService {
     archive.append(JSON.stringify(metadata, null, 2), {
       name: `${folder}/files/${baseName}.metadata.json`,
     });
+  }
+
+  private buildResourceMetadata(
+    resource: ResourceEntity,
+    includeProjectDetails: boolean,
+  ): Record<string, unknown> {
+    return {
+      id: resource.id,
+      name: resource.name,
+      title: resource.title,
+      originalName: resource.originalName,
+      mimeType: resource.mimeType,
+      fileSize: resource.fileSize,
+      ...(includeProjectDetails ? { pages: resource.pages } : {}),
+      language: resource.language,
+      status: resource.status,
+      ...(includeProjectDetails
+        ? {
+            uploadDate: resource.uploadDate,
+            publicationDate: resource.publicationDate,
+            url: resource.url,
+            summary: resource.summary,
+            keyPoints: resource.keyPoints,
+            keywords: resource.keywords,
+            authors: resource.authors?.map(({ id, name }) => ({ id, name })),
+            entities: resource.entities?.map(({ id, name }) => ({ id, name })),
+          }
+        : {}),
+    };
   }
 
   private async appendDocument(
