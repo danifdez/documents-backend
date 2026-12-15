@@ -110,40 +110,14 @@ export class DatasetExtractionProcessor implements ExecutionProcessor {
             record.extractionStatus = 'failed';
             record.extractionError = failureMessage;
           } else {
-            const data = { ...record.data };
-            const cellMetadata = { ...record.cellMetadata };
-            for (const fieldKey of columns) {
-              const currentAnchor = cellMetadata[fieldKey];
-              if (currentAnchor?.editedByUser || !(fieldKey in result!.data!)) {
-                continue;
-              }
-              const newValue = result!.data![fieldKey];
-              data[fieldKey] = newValue;
-              if (newValue == null) {
-                delete cellMetadata[fieldKey];
-              } else if (result!.cellMetadata![fieldKey]) {
-                cellMetadata[fieldKey] = result!.cellMetadata![fieldKey];
-              }
-            }
-            record.data = data;
-            record.cellMetadata = cellMetadata;
-            record.extractionStatus = 'extracted';
-            record.extractionError = null;
+            this.applyExtractedColumns(record, columns, result);
           }
           await repository.save(record);
           const observed = await repository.findOne({
             where: { id: recordId },
             relations: { dataset: true },
           });
-          if (
-            observed?.dataset?.id !== datasetId ||
-            observed.extractionStatus !== record.extractionStatus ||
-            observed.extractionError !== record.extractionError ||
-            !isDeepStrictEqual(observed.data, record.data) ||
-            !isDeepStrictEqual(observed.cellMetadata, record.cellMetadata)
-          ) {
-            throw new Error('dataset_extraction_effect_not_verified');
-          }
+          this.assertEffectVerified(observed, record, datasetId);
           return {
             datasetId,
             recordId,
@@ -188,5 +162,50 @@ export class DatasetExtractionProcessor implements ExecutionProcessor {
       message: failureMessage ?? `record ${recordId} -> ${status}`,
       publication,
     };
+  }
+
+  private applyExtractedColumns(
+    record: DatasetRecordEntity,
+    columns: string[],
+    result: {
+      data?: Record<string, unknown>;
+      cellMetadata?: Record<string, CellAnchor>;
+    } | null,
+  ): void {
+    const data = { ...record.data };
+    const cellMetadata = { ...record.cellMetadata };
+    for (const fieldKey of columns) {
+      const currentAnchor = cellMetadata[fieldKey];
+      if (currentAnchor?.editedByUser || !(fieldKey in result!.data!)) {
+        continue;
+      }
+      const newValue = result!.data![fieldKey];
+      data[fieldKey] = newValue;
+      if (newValue == null) {
+        delete cellMetadata[fieldKey];
+      } else if (result!.cellMetadata![fieldKey]) {
+        cellMetadata[fieldKey] = result!.cellMetadata![fieldKey];
+      }
+    }
+    record.data = data;
+    record.cellMetadata = cellMetadata;
+    record.extractionStatus = 'extracted';
+    record.extractionError = null;
+  }
+
+  private assertEffectVerified(
+    observed: DatasetRecordEntity | null,
+    record: DatasetRecordEntity,
+    datasetId: number,
+  ): void {
+    if (
+      observed?.dataset?.id !== datasetId ||
+      observed.extractionStatus !== record.extractionStatus ||
+      observed.extractionError !== record.extractionError ||
+      !isDeepStrictEqual(observed.data, record.data) ||
+      !isDeepStrictEqual(observed.cellMetadata, record.cellMetadata)
+    ) {
+      throw new Error('dataset_extraction_effect_not_verified');
+    }
   }
 }
