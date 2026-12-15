@@ -259,7 +259,7 @@ export function exactToolRepeatTerminateSignal(
       signal.triggeringOperationId === guard.lastBlockedOperationId
     );
   });
-  const blockSignal = guardSignalOf(blockEvent) as
+  const candidateBlockSignal = guardSignalOf(blockEvent) as
     Extract<ExactToolRepeatSignal, { action: 'block' }> | undefined;
   const application = guardApplication(
     rows,
@@ -267,24 +267,35 @@ export function exactToolRepeatTerminateSignal(
     guard.blockResultAppliedToOperationId,
     'loopGuardBlockResultApplied',
   );
-  if (
-    !blockEvent ||
-    !blockSignal ||
-    !application ||
-    Number(application.sequence) <= Number(blockEvent.sequence) ||
-    blockSignal.operationFingerprint !== request.operationFingerprint ||
-    blockSignal.operationFingerprintVersion !==
-      request.operationFingerprintVersion
-  ) {
-    return undefined;
-  }
-  const lastTool = lastToolStart(rows, request);
-  const last = lastTool ? view(lastTool) : undefined;
-  if (
-    !lastTool ||
-    last.operationId !== blockSignal.previousOperationId ||
-    !repeatsSameTool(last.payload, request)
-  ) {
+
+  const confirmRepeatBlock = () => {
+    if (
+      !blockEvent ||
+      !candidateBlockSignal ||
+      !application ||
+      Number(application.sequence) <= Number(blockEvent.sequence) ||
+      candidateBlockSignal.operationFingerprint !== request.operationFingerprint ||
+      candidateBlockSignal.operationFingerprintVersion !==
+        request.operationFingerprintVersion
+    ) {
+      return undefined;
+    }
+    const lastTool = lastToolStart(rows, request);
+    if (!lastTool) {
+      return undefined;
+    }
+    const last = view(lastTool);
+    if (
+      last.operationId !== candidateBlockSignal.previousOperationId ||
+      !repeatsSameTool(last.payload, request)
+    ) {
+      return undefined;
+    }
+    return candidateBlockSignal;
+  };
+
+  const blockSignal = confirmRepeatBlock();
+  if (!blockSignal) {
     return undefined;
   }
   return {
