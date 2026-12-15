@@ -1513,14 +1513,63 @@ export class ExecutionAttemptService {
       canonicalToolResult &&
       operationStatusForToolResult(canonicalToolResult.status);
     if (['succeeded', 'not_executed'].includes(acceptedStatus)) {
-      assertStepTransition(step.status, ExecutionStepStatus.COMPLETED);
-      step.status = ExecutionStepStatus.COMPLETED;
-      step.result = result.output ?? null;
-      operation.status =
-        toolOperationStatus ?? ExecutionOperationStatus.SUCCEEDED;
-      operation.result = canonicalToolResult ?? result.output ?? null;
-      operation.error = null;
-    } else if (acceptedStatus === 'cancelled') {
+      this.applyAcceptedStepCompletion(
+        step,
+        operation,
+        result,
+        canonicalToolResult,
+        toolOperationStatus,
+      );
+    } else {
+      this.applyAcceptedStepCancellationOrFailure(
+        execution,
+        step,
+        operation,
+        acceptedStatus,
+        canonicalToolResult,
+        acceptedError,
+        toolOperationStatus,
+        executionHasTerminalIntent,
+      );
+    }
+    if (cancellationRequested && !executionWasTerminal) {
+      this.reconcileResultDuringCancellation(
+        execution,
+        acceptedStatus,
+        acceptedError,
+      );
+    }
+    return executionHasTerminalIntent;
+  }
+
+  private applyAcceptedStepCompletion(
+    step: ExecutionStepEntity,
+    operation: ExecutionOperationEntity,
+    result: Record<string, unknown>,
+    canonicalToolResult: ToolResultContract | null,
+    toolOperationStatus: ReturnType<typeof operationStatusForToolResult> | null,
+  ): void {
+    assertStepTransition(step.status, ExecutionStepStatus.COMPLETED);
+    step.status = ExecutionStepStatus.COMPLETED;
+    step.result = result.output ?? null;
+    operation.status =
+      toolOperationStatus ?? ExecutionOperationStatus.SUCCEEDED;
+    operation.result = canonicalToolResult ?? result.output ?? null;
+    operation.error = null;
+  }
+
+  private applyAcceptedStepCancellationOrFailure(
+    execution: ExecutionEntity,
+    step: ExecutionStepEntity,
+    operation: ExecutionOperationEntity,
+    acceptedStatus: string,
+    canonicalToolResult: ToolResultContract | null,
+    acceptedError:
+      Record<string, unknown> | ToolResultContract['error'] | null | undefined,
+    toolOperationStatus: ReturnType<typeof operationStatusForToolResult> | null,
+    executionHasTerminalIntent: boolean,
+  ): void {
+    if (acceptedStatus === 'cancelled') {
       assertStepTransition(step.status, ExecutionStepStatus.CANCELLED);
       step.status = ExecutionStepStatus.CANCELLED;
       operation.status = ExecutionOperationStatus.CANCELLED;
@@ -1543,14 +1592,6 @@ export class ExecutionAttemptService {
           : 'terminal_pending_failed';
       }
     }
-    if (cancellationRequested && !executionWasTerminal) {
-      this.reconcileResultDuringCancellation(
-        execution,
-        acceptedStatus,
-        acceptedError,
-      );
-    }
-    return executionHasTerminalIntent;
   }
 
   private reconcileResultDuringCancellation(
