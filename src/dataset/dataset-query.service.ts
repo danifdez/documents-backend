@@ -59,25 +59,7 @@ export class DatasetQueryService {
       .where('record.dataset_id = :datasetId', { datasetId });
 
     this.applyRecordFilters(qb, dataset, params.filters ?? []);
-
-    // Apply search across all text fields
-    if (params.search) {
-      const textFields = dataset.schema.filter(
-        (f) => f.type === 'text' || f.type === 'select',
-      );
-      if (textFields.length > 0) {
-        const conditions = textFields.map(
-          (_, i) => `record.data ->> :search_field_${i} ILIKE :search_term`,
-        );
-        const searchParams: Record<string, any> = {
-          search_term: `%${params.search}%`,
-        };
-        textFields.forEach((f, i) => {
-          searchParams[`search_field_${i}`] = f.key;
-        });
-        qb.andWhere(`(${conditions.join(' OR ')})`, searchParams);
-      }
-    }
+    this.applyRecordSearch(qb, dataset, params);
 
     // Apply related-to filter
     if (params.relatedTo && params.relationId) {
@@ -115,6 +97,30 @@ export class DatasetQueryService {
       .getMany();
 
     return { records, total };
+  }
+
+  private applyRecordSearch(
+    qb: SelectQueryBuilder<DatasetRecordEntity>,
+    dataset: DatasetEntity,
+    params: QueryParams,
+  ): void {
+    if (params.search) {
+      const textFields = dataset.schema.filter(
+        (f) => f.type === 'text' || f.type === 'select',
+      );
+      if (textFields.length > 0) {
+        const conditions = textFields.map(
+          (_, i) => `record.data ->> :search_field_${i} ILIKE :search_term`,
+        );
+        const searchParams: Record<string, any> = {
+          search_term: `%${params.search}%`,
+        };
+        textFields.forEach((f, i) => {
+          searchParams[`search_field_${i}`] = f.key;
+        });
+        qb.andWhere(`(${conditions.join(' OR ')})`, searchParams);
+      }
+    }
   }
 
   private applyRecordFilters(
