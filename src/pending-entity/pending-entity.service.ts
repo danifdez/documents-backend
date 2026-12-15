@@ -510,30 +510,15 @@ export class PendingEntityService {
       };
 
       if (source.mergedTargetType === 'pending') {
-        const target = await this.repository.findOneBy({
-          id: source.mergedTargetId,
-        });
-        if (target?.aliases) {
-          target.aliases = (target.aliases || []).filter(
-            (a) =>
-              !(
-                a.value === aliasToRemove.value &&
-                a.scope === aliasToRemove.scope
-              ),
-          );
-          await this.repository.save(target);
-        }
-      } else if (source.mergedTargetType === 'confirmed') {
-        const confirmed = await this.entityService.findOne(
-          source.mergedTargetId!,
+        await this.removeAliasFromPendingTarget(
+          source.mergedTargetId,
+          aliasToRemove,
         );
-        if (confirmed?.aliases) {
-          // Confirmed entity alias shape may not include scope; remove by value match
-          const filtered = (confirmed.aliases || []).filter(
-            (a) => a.value !== aliasToRemove.value,
-          );
-          await this.entityService.update(confirmed.id, { aliases: filtered });
-        }
+      } else if (source.mergedTargetType === 'confirmed') {
+        await this.removeAliasFromConfirmedTarget(
+          source.mergedTargetId!,
+          aliasToRemove,
+        );
       }
 
       // Reset source merge fields
@@ -551,6 +536,34 @@ export class PendingEntityService {
         message: `Failed to cancel merge: ${error.message}`,
       };
     }
+  }
+
+  private async removeAliasFromPendingTarget(
+    targetId: number,
+    aliasToRemove: EntityAlias,
+  ): Promise<void> {
+    const target = await this.repository.findOneBy({ id: targetId });
+    if (!target?.aliases) return;
+    target.aliases = (target.aliases || []).filter(
+      (a) =>
+        !(
+          a.value === aliasToRemove.value && a.scope === aliasToRemove.scope
+        ),
+    );
+    await this.repository.save(target);
+  }
+
+  private async removeAliasFromConfirmedTarget(
+    targetId: number,
+    aliasToRemove: EntityAlias,
+  ): Promise<void> {
+    const confirmed = await this.entityService.findOne(targetId);
+    if (!confirmed?.aliases) return;
+    // Confirmed entity alias shape may not include scope; remove by value match
+    const filtered = (confirmed.aliases || []).filter(
+      (a) => a.value !== aliasToRemove.value,
+    );
+    await this.entityService.update(confirmed.id, { aliases: filtered });
   }
 
   /**
