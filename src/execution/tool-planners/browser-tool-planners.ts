@@ -302,6 +302,22 @@ function prepareBrowserGoBack(
   );
 }
 
+function hasValidBrowserClickTarget(
+  expectedCurrentUrl: string,
+  elementIndex: number,
+  expectedKind: string,
+  expectedLabel: string,
+): boolean {
+  const isInvalid =
+    !isHttpUrl(expectedCurrentUrl) ||
+    elementIndex < 1 ||
+    elementIndex > 60 ||
+    !['link', 'button'].includes(expectedKind) ||
+    !expectedLabel ||
+    expectedLabel.length > 120;
+  return !isInvalid;
+}
+
 function prepareBrowserClick(
   invocation: ToolInvocationContract,
 ): ToolPlanContract {
@@ -326,12 +342,12 @@ function prepareBrowserClick(
   const expectedKind = invocation.arguments.expectedKind.trim();
   const expectedLabel = invocation.arguments.expectedLabel.trim();
   if (
-    !isHttpUrl(expectedCurrentUrl) ||
-    elementIndex < 1 ||
-    elementIndex > 60 ||
-    !['link', 'button'].includes(expectedKind) ||
-    !expectedLabel ||
-    expectedLabel.length > 120
+    !hasValidBrowserClickTarget(
+      expectedCurrentUrl,
+      elementIndex,
+      expectedKind,
+      expectedLabel,
+    )
   ) {
     throw new BadRequestException('invalid_arguments');
   }
