@@ -557,34 +557,50 @@ export class EntityService {
       .orderBy('entity.name', 'ASC')
       .getRawAndEntities();
 
-    const documentEntities: EntityEntity[] = [];
-    const projectEntities: EntityEntity[] = [];
-    const globalEntities: EntityEntity[] = [];
+    return this.classifyEntitiesByScope(rawResults, projectId);
+  }
 
-    for (let i = 0; i < rawResults.entities.length; i++) {
-      const entity = rawResults.entities[i];
-      const raw = rawResults.raw[i];
+  private parseCount(value: unknown): number {
+    return Number.parseInt(String(value), 10) || 0;
+  }
 
-      const inDocCount = Number.parseInt(raw.in_document_count, 10) || 0;
+  private classifyEntitiesByScope(
+    rawResults: { entities: EntityEntity[]; raw: Record<string, unknown>[] },
+    projectId?: number,
+  ): {
+    document: EntityEntity[];
+    project: EntityEntity[];
+    global: EntityEntity[];
+  } {
+    const document: EntityEntity[] = [];
+    const project: EntityEntity[] = [];
+    const global: EntityEntity[] = [];
+
+    rawResults.entities.forEach((entity, index) => {
+      const raw = rawResults.raw[index];
+
+      const inDocumentCount = this.parseCount(raw.in_document_count);
       const inProjectCount = projectId
-        ? Number.parseInt(raw.in_project_count, 10) || 0
+        ? this.parseCount(raw.in_project_count)
         : 0;
-      const totalCount = Number.parseInt(raw.total_resource_count, 10) || 0;
+      const totalCount = this.parseCount(raw.total_resource_count);
 
-      if (inDocCount > 0) {
-        documentEntities.push(entity);
-      } else if (projectId && inProjectCount > 0) {
-        projectEntities.push(entity);
-      } else if (totalCount === 0) {
-        globalEntities.push(entity);
+      if (inDocumentCount > 0) {
+        document.push(entity);
+        return;
       }
-    }
 
-    return {
-      document: documentEntities,
-      project: projectEntities,
-      global: globalEntities,
-    };
+      if (projectId && inProjectCount > 0) {
+        project.push(entity);
+        return;
+      }
+
+      if (totalCount === 0) {
+        global.push(entity);
+      }
+    });
+
+    return { document, project, global };
   }
 
   async findOrCreate(
