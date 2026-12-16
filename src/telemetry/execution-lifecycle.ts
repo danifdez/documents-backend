@@ -52,13 +52,34 @@ export function executionEventMetadata(event: CommittedExecutionEvent): {
     data.payload && typeof data.payload === 'object'
       ? (data.payload as Record<string, unknown>)
       : {};
-  const startedAt =
-    event.startedAt &&
+  const startedAt = resolveStartedAt(event, occurredAt);
+  const attributes = eventAttributes(data, type, payload);
+  return {
+    name: resolveSpanName(type, payload, attributes, event),
+    attributes,
+    occurredAt,
+    startedAt,
+    failed: payload.to === 'failed' || payload.status === 'failed',
+  };
+}
+
+function resolveStartedAt(
+  event: CommittedExecutionEvent,
+  occurredAt: Date,
+): Date {
+  return event.startedAt &&
     Number.isFinite(event.startedAt.getTime()) &&
     event.startedAt <= occurredAt
-      ? event.startedAt
-      : occurredAt;
-  const attributes = eventAttributes(data, type, payload);
+    ? event.startedAt
+    : occurredAt;
+}
+
+function resolveSpanName(
+  type: string,
+  payload: Record<string, unknown>,
+  attributes: Attributes,
+  event: CommittedExecutionEvent,
+): string {
   let name = eventSpanNames[type] ?? type;
   if (
     type === 'execution.state_changed' &&
@@ -77,13 +98,7 @@ export function executionEventMetadata(event: CommittedExecutionEvent): {
       : attributes['execution.step.task_type'];
     if (stepName) name = `${name} · ${stepName}`;
   }
-  return {
-    name,
-    attributes,
-    occurredAt,
-    startedAt,
-    failed: payload.to === 'failed' || payload.status === 'failed',
-  };
+  return name;
 }
 
 function copyUuidAttributes(
