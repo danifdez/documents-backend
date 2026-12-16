@@ -57,7 +57,7 @@ export class DataSourceService {
     return this.sanitize(await this.findOne(id));
   }
 
-  async create(dto: CreateDataSourceDto): Promise<any> {
+  private requireValidProvider(dto: CreateDataSourceDto) {
     const provider = this.providerFactory.getProvider(dto.providerType);
     if (!provider) {
       throw new BadRequestException(
@@ -69,6 +69,12 @@ export class DataSourceService {
     if (errors.length > 0) {
       throw new BadRequestException(`Invalid config: ${errors.join(', ')}`);
     }
+
+    return provider;
+  }
+
+  async create(dto: CreateDataSourceDto): Promise<any> {
+    const provider = this.requireValidProvider(dto);
 
     const entity = this.repo.create({
       name: dto.name,
