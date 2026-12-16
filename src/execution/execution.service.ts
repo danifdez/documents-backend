@@ -2906,6 +2906,16 @@ export class ExecutionService {
   ): string[] {
     const missing = new Set(execution.missingEvidence ?? []);
 
+    const addMissingArtifactEvidence = (): void => {
+      for (const artifact of artifacts) {
+        if (artifact.body !== null) continue;
+        const state = artifact.contentState;
+        const reason =
+          state === 'expired' || state === 'withdrawn' ? state : 'body';
+        missing.add(`artifact.${artifact.artifactId}.${reason}`);
+      }
+    };
+
     const { starts, hasInference, hasTool } = bundleOperationEvidence(
       events,
       missing,
@@ -2931,13 +2941,7 @@ export class ExecutionService {
     if (!inferenceIdentities.runtimeIdentityKnown) {
       missing.add('environment.runtimeFingerprints');
     }
-    for (const artifact of artifacts) {
-      if (artifact.body !== null) continue;
-      const state = artifact.contentState;
-      const reason =
-        state === 'expired' || state === 'withdrawn' ? state : 'body';
-      missing.add(`artifact.${artifact.artifactId}.${reason}`);
-    }
+    addMissingArtifactEvidence();
     return [...missing].sort(compareStrings);
   }
 
