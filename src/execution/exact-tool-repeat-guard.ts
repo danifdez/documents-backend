@@ -191,32 +191,37 @@ export function exactToolRepeatBlockSignal(
     warningSignal.previousOperationId,
     warningSignal.triggeringOperationId,
   ]);
-  const successfulFinishes: ExecutionEventEntity[] = [];
-  for (const operationId of successfulOperations) {
-    const finished = succeededToolFinish(rows, operationId);
-    if (!finished) return undefined;
-    successfulFinishes.push(finished);
-  }
-  const resultSources = [...successfulOperations].map((operationId) =>
-    toolOutputSource(rows, operationId),
-  );
-  const warningApplicationSequence = Number(warningApplication.sequence);
-  if (
-    successfulFinishes.some(
-      (event) => Number(event.sequence) >= warningApplicationSequence,
-    ) ||
-    resultSources.some(
-      (event) => !event || Number(event.sequence) >= warningApplicationSequence,
-    )
-  ) {
-    return undefined;
-  }
-  const resultHashes = resultSources.map((source) =>
-    source ? String(view(source).payload.contentHash) : undefined,
-  );
-  if (!resultHashes[0] || resultHashes[0] !== resultHashes[1]) {
-    return undefined;
-  }
+  const matchingResultFingerprint = (): string | undefined => {
+    const successfulFinishes: ExecutionEventEntity[] = [];
+    for (const operationId of successfulOperations) {
+      const finished = succeededToolFinish(rows, operationId);
+      if (!finished) return undefined;
+      successfulFinishes.push(finished);
+    }
+    const resultSources = [...successfulOperations].map((operationId) =>
+      toolOutputSource(rows, operationId),
+    );
+    const warningApplicationSequence = Number(warningApplication.sequence);
+    if (
+      successfulFinishes.some(
+        (event) => Number(event.sequence) >= warningApplicationSequence,
+      ) ||
+      resultSources.some(
+        (event) => !event || Number(event.sequence) >= warningApplicationSequence,
+      )
+    ) {
+      return undefined;
+    }
+    const resultHashes = resultSources.map((source) =>
+      source ? String(view(source).payload.contentHash) : undefined,
+    );
+    if (!resultHashes[0] || resultHashes[0] !== resultHashes[1]) {
+      return undefined;
+    }
+    return resultHashes[0];
+  };
+  const resultFingerprint = matchingResultFingerprint();
+  if (resultFingerprint === undefined) return undefined;
   return {
     version: '1',
     guardKind: 'immediate_exact_tool_repeat',
@@ -228,7 +233,7 @@ export function exactToolRepeatBlockSignal(
     warningAppliedToOperationId: guard.warningAppliedToOperationId,
     operationFingerprint: request.operationFingerprint,
     operationFingerprintVersion: 'canonical_tool_input_v1',
-    resultFingerprint: resultHashes[0],
+    resultFingerprint,
     resultFingerprintVersion: 'tool_output_content_hash_v1',
     decidedAt: new Date().toISOString(),
   };
