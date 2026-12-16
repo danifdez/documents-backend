@@ -140,28 +140,28 @@ export class SafeUrlService {
     const normalized = address.toLowerCase();
     if (normalized === '::' || normalized === '::1') return true;
 
-    // IPv4-mapped addresses (::ffff:a.b.c.d) inherit the IPv4 policy.
-    const mapped = /^::ffff:(\d+\.\d+\.\d+\.\d+)$/.exec(normalized);
-    if (mapped) return this.isPrivateIPv4(mapped[1]);
+    const embeddedIPv4 = this.extractEmbeddedIPv4(normalized);
+    if (embeddedIPv4 !== null) return this.isPrivateIPv4(embeddedIPv4);
 
-    // IPv4-compatible addresses (::a.b.c.d).
-    const compatible = /^::(\d+\.\d+\.\d+\.\d+)$/.exec(normalized);
-    if (compatible) return this.isPrivateIPv4(compatible[1]);
+    // Private, link-local, multicast, documentation, NAT64 and discard prefixes.
+    const privatePrefixes = [
+      'fc',
+      'fd',
+      'fe8',
+      'fe9',
+      'fea',
+      'feb',
+      'ff',
+      '2001:db8',
+      '64:ff9b:',
+      '100:',
+    ];
+    return privatePrefixes.some((prefix) => normalized.startsWith(prefix));
+  }
 
-    if (normalized.startsWith('fc') || normalized.startsWith('fd')) return true;
-    if (
-      normalized.startsWith('fe8') ||
-      normalized.startsWith('fe9') ||
-      normalized.startsWith('fea') ||
-      normalized.startsWith('feb')
-    ) {
-      return true;
-    }
-    if (normalized.startsWith('ff')) return true;
-    if (normalized.startsWith('2001:db8')) return true;
-    if (normalized.startsWith('64:ff9b:')) return true;
-    if (normalized.startsWith('100:')) return true;
-
-    return false;
+  private extractEmbeddedIPv4(normalized: string): string | null {
+    // IPv4-mapped (::ffff:a.b.c.d) and IPv4-compatible (::a.b.c.d) addresses inherit the IPv4 policy.
+    const embedded = /^::(?:ffff:)?(\d+\.\d+\.\d+\.\d+)$/.exec(normalized);
+    return embedded ? embedded[1] : null;
   }
 }
