@@ -50,6 +50,19 @@ export class CalendarEventExpansionService {
     );
   }
 
+  private applyUtcUntil(
+    options: ReturnType<typeof RRule.parseString>,
+    pattern: string,
+    rangeEnd: Date,
+  ): Date {
+    // A UTC UNTIL is an inclusive instant, just like the query end.
+    if (options.until && /(?:^|;)UNTIL=\d{8}T\d{6}Z(?:;|$)/i.test(pattern)) {
+      if (options.until < rangeEnd) rangeEnd = options.until;
+      delete options.until;
+    }
+    return rangeEnd;
+  }
+
   private occurrenceStarts(
     event: CalendarEventEntity,
     rangeStart: Date,
@@ -78,14 +91,7 @@ export class CalendarEventExpansionService {
         });
         options.dtstart = this.localTime(start, formatter);
         delete options.tzid;
-        // A UTC UNTIL is an inclusive instant, just like the query end.
-        if (
-          options.until &&
-          /(?:^|;)UNTIL=\d{8}T\d{6}Z(?:;|$)/i.test(pattern)
-        ) {
-          if (options.until < rangeEnd) rangeEnd = options.until;
-          delete options.until;
-        }
+        rangeEnd = this.applyUtcUntil(options, pattern, rangeEnd);
       }
       rule = new RRule(options);
     } catch (err: any) {
