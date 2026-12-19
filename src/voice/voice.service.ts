@@ -139,16 +139,14 @@ export class VoiceService implements OnModuleInit, OnModuleDestroy {
     mediaType?: string,
     captureInput = false,
   ): Promise<void> {
-    if (this.stopping || !client.connected) return;
-    if (captureInput && !mediaType)
-      throw new BadRequestException('Audio media type is required for capture');
-    const previous = this.sessions.get(client.id);
+    const previous = this.getReusableSession(
+      client,
+      requestId,
+      mediaType,
+      captureInput,
+    );
+    if (previous === null) return;
     if (previous) {
-      if (
-        (requestId && requestId !== previous.requestId) ||
-        mediaType !== previous.mediaType
-      )
-        throw new ConflictException('Voice connection already has a session');
       await previous.pending;
       client.emit(
         'voice:accepted',
@@ -207,17 +205,44 @@ export class VoiceService implements OnModuleInit, OnModuleDestroy {
       ExecutionStatus.RUNNING,
       'voice_queued',
     );
-    if (
-      !client.connected ||
-      session.terminal ||
-      queued.status !== ExecutionStatus.RUNNING
-    ) {
+    if (!this.canDispatchQueuedSession(client, session, queued)) {
       await this.finish(session, ExecutionStatus.FAILED, 'voice_disconnected');
       return;
     }
     const free = this.workers.find((w) => w.status === 'free');
     if (free) this.assignWorker(free, client);
     else this.enqueue(client);
+  }
+
+  private getReusableSession(
+    client: Socket,
+    requestId: string | undefined,
+    mediaType: string | undefined,
+    captureInput: boolean,
+  ): VoiceSession | undefined | null {
+    if (this.stopping || !client.connected) return null;
+    if (captureInput && !mediaType)
+      throw new BadRequestException('Audio media type is required for capture');
+    const previous = this.sessions.get(client.id);
+    if (!previous) return undefined;
+    if (
+      (requestId && requestId !== previous.requestId) ||
+      mediaType !== previous.mediaType
+    )
+      throw new ConflictException('Voice connection already has a session');
+    return previous;
+  }
+
+  private canDispatchQueuedSession(
+    client: Socket,
+    session: VoiceSession,
+    queued: ExecutionEntity,
+  ): boolean {
+    return (
+      client.connected &&
+      !session.terminal &&
+      queued.status === ExecutionStatus.RUNNING
+    );
   }
 
   private persist(
