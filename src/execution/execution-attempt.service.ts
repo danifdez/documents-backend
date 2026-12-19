@@ -1977,6 +1977,21 @@ export class ExecutionAttemptService {
     };
   }
 
+  private operationFinishedInferenceFields(
+    isInference: boolean,
+    outcome: Record<string, unknown> | undefined,
+    stepResult: Record<string, unknown>,
+  ) {
+    if (!isInference) return {};
+    return {
+      outcome: canonicalInferenceOutcome(outcome?.kind),
+      ...inferenceResultMetadata(stepResult),
+      ...(typeof outcome?.reason === 'string'
+        ? { reason: outcome.reason }
+        : {}),
+    };
+  }
+
   private async appendOperationFinished(
     manager: EntityManager,
     execution: ExecutionEntity,
@@ -2029,15 +2044,11 @@ export class ExecutionAttemptService {
         payload: {
           operationKind,
           status: eventStatus,
-          ...(operationKind === ExecutionOperationKind.INFERENCE
-            ? {
-                outcome: canonicalInferenceOutcome(outcome?.kind),
-                ...inferenceResultMetadata(stepResult),
-                ...(typeof outcome?.reason === 'string'
-                  ? { reason: outcome.reason }
-                  : {}),
-              }
-            : {}),
+          ...this.operationFinishedInferenceFields(
+            operationKind === ExecutionOperationKind.INFERENCE,
+            outcome,
+            stepResult,
+          ),
           ...(toolSummary
             ? {
                 resultSummary: toolSummary,
