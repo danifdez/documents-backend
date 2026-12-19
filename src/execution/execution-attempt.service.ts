@@ -1258,9 +1258,10 @@ export class ExecutionAttemptService {
     return journal.observation.effectStatus === result.effects[0].status;
   }
 
-  private validateOutputArtifact(artifact: IncomingExecutionArtifact): Buffer {
-    if (
-      !artifact ||
+  private hasInvalidOutputArtifactMetadata(
+    artifact: IncomingExecutionArtifact,
+  ): boolean {
+    return (
       !UUID_PATTERN.test(String(artifact.artifactId ?? '')) ||
       typeof artifact.kind !== 'string' ||
       !artifact.kind.trim() ||
@@ -1268,7 +1269,14 @@ export class ExecutionAttemptService {
       !/^sha256:[0-9a-f]{64}$/.test(String(artifact.contentHash ?? '')) ||
       !Number.isInteger(artifact.size) ||
       artifact.size < 0 ||
-      artifact.size > MAX_OUTPUT_ARTIFACT_BYTES ||
+      artifact.size > MAX_OUTPUT_ARTIFACT_BYTES
+    );
+  }
+
+  private validateOutputArtifact(artifact: IncomingExecutionArtifact): Buffer {
+    if (
+      !artifact ||
+      this.hasInvalidOutputArtifactMetadata(artifact) ||
       artifact.mediaType !== 'application/json' ||
       typeof artifact.bodyBase64 !== 'string'
     ) {
