@@ -253,17 +253,9 @@ export class ExecutionStreamService {
       body.length > 64 * 1024
     )
       throw new BadRequestException('Invalid stream evidence');
-    return await this.source.transaction(async (manager) => {
-      const repo = manager.getRepository(ExecutionEntity);
-      const current = await repo.findOne({
-        where: {
-          executionId,
-          rootExecutionId: executionId,
-          ownerPrincipal: scope.ownerPrincipal,
-          taskType,
-        },
-        lock: { mode: 'pessimistic_write' },
-      });
+    function getEligibleCaptureExecution(
+      current: ExecutionEntity | null,
+    ): ExecutionEntity | false {
       if (!current) throw new NotFoundException('Stream execution not found');
       const grant = (
         current.payload as {
@@ -282,6 +274,23 @@ export class ExecutionStreamService {
         current.cancellationRequestedAt
       )
         return false;
+      return current;
+    }
+
+    return await this.source.transaction(async (manager) => {
+      const repo = manager.getRepository(ExecutionEntity);
+      const current = getEligibleCaptureExecution(
+        await repo.findOne({
+          where: {
+            executionId,
+            rootExecutionId: executionId,
+            ownerPrincipal: scope.ownerPrincipal,
+            taskType,
+          },
+          lock: { mode: 'pessimistic_write' },
+        }),
+      );
+      if (current === false) return false;
       const query = () =>
         manager
           .getRepository(ExecutionEventEntity)
