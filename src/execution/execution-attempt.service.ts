@@ -1951,6 +1951,36 @@ export class ExecutionAttemptService {
       budgetGrantId: reservation.grantId,
       budgetReservationId: reservation.reservationId,
       budgetBucket: reservation.bucket,
+      ...this.operationBudgetStartOptionalFields(
+        reservation,
+        grant,
+        guard,
+        isNormalInference,
+      ),
+    };
+  }
+
+  private operationBudgetStartOptionalFields(
+    reservation: NonNullable<
+      NonNullable<
+        ReturnType<typeof projectExecutionProgress>['ledger']['operationBudget']
+      >['reservations'][string]
+    >,
+    grant: NonNullable<
+      NonNullable<
+        ReturnType<typeof projectExecutionProgress>['ledger']['operationBudget']
+      >['grants'][string]
+    >,
+    guard:
+      | NonNullable<
+          NonNullable<
+            ReturnType<typeof projectExecutionProgress>['ledger']['loopGuards']
+          >[string]
+        >['exactToolRepeat']
+      | undefined,
+    isNormalInference: boolean,
+  ): Record<string, unknown> {
+    return {
       ...(isNormalInference &&
       grant.usage.normal.softLimitWarningPending === true
         ? { budgetSoftLimitWarningApplied: true }
