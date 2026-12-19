@@ -899,25 +899,29 @@ export class ExecutionAttemptService {
           },
           lock: { mode: 'pessimistic_write' },
         });
-      if (
-        !step ||
-        !operation ||
-        !execution ||
-        step.currentAttemptId !== attemptId ||
-        operation.currentAttemptId !== attemptId ||
-        operation.status !== ExecutionOperationStatus.DISPATCHED ||
-        operation.recoveryClass !==
-          ExecutionOperationRecoveryClass.EFFECT_CHECKED ||
-        !RECOVERABLE_LOCAL_EFFECT_TASKS.has(taskType) ||
-        ![ExecutionStatus.QUEUED, ExecutionStatus.RUNNING].includes(
+      if (!step || !operation || !execution) {
+        return false;
+      }
+
+      const isOperationEligibleForRequeue = () =>
+        step.currentAttemptId === attemptId &&
+        operation.currentAttemptId === attemptId &&
+        operation.status === ExecutionOperationStatus.DISPATCHED &&
+        operation.recoveryClass ===
+          ExecutionOperationRecoveryClass.EFFECT_CHECKED &&
+        RECOVERABLE_LOCAL_EFFECT_TASKS.has(taskType) &&
+        [ExecutionStatus.QUEUED, ExecutionStatus.RUNNING].includes(
           execution.status,
-        ) ||
-        execution.cancellationRequestedAt ||
+        ) &&
+        !execution.cancellationRequestedAt;
+
+      const hasInvalidEffectObservation = () =>
         journal?.status !== 'prepared' ||
         journal.lastObservation?.effectStatus !== 'not_applied' ||
         !journal.lastObservedAt ||
-        journal.lastObservedAt < attempt.leaseExpiresAt
-      ) {
+        journal.lastObservedAt < attempt.leaseExpiresAt;
+
+      if (!isOperationEligibleForRequeue() || hasInvalidEffectObservation()) {
         return false;
       }
 
