@@ -1353,64 +1353,104 @@ export class ExecutionAttemptService {
     let processed = 0;
     while (processed < limit) {
       const found = await this.dataSource.transaction(async (manager) => {
-        const rows = await manager.query(`
-          SELECT "step_id"
-          FROM "execution_steps"
-          WHERE "status" = 'result_received'
-          ORDER BY "updated_at"
-          LIMIT 1
-          FOR UPDATE SKIP LOCKED
-        `);
-        if (!rows.length) return false;
+        const loadPendingResult = async () => {
+          const rows = await manager.query(`
+            SELECT "step_id"
+            FROM "execution_steps"
+            WHERE "status" = 'result_received'
+            ORDER BY "updated_at"
+            LIMIT 1
+            FOR UPDATE SKIP LOCKED
+          `);
+          if (!rows.length) return null;
 
-        const stepRepo = manager.getRepository(ExecutionStepEntity);
-        const step = await stepRepo.findOneBy({ stepId: rows[0].step_id });
-        if (!step?.currentAttemptId) return false;
-        const attemptRepo = manager.getRepository(ExecutionStepAttemptEntity);
-        const attempt = await attemptRepo.findOneBy({
-          attemptId: step.currentAttemptId,
-        });
-        const receipt = await manager
-          .getRepository(ExecutionResultReceiptEntity)
-          .findOne({
-            where: { attemptId: step.currentAttemptId },
-            order: { receivedAt: 'DESC' },
+          const stepRepo = manager.getRepository(ExecutionStepEntity);
+          const step = await stepRepo.findOneBy({ stepId: rows[0].step_id });
+          if (!step?.currentAttemptId) return null;
+          const attemptRepo = manager.getRepository(ExecutionStepAttemptEntity);
+          const attempt = await attemptRepo.findOneBy({
+            attemptId: step.currentAttemptId,
           });
-        const executionRepo = manager.getRepository(ExecutionEntity);
-        const execution = await executionRepo.findOne({
-          where: { executionId: step.executionId },
-          lock: { mode: 'pessimistic_write' },
-        });
-        if (!attempt || !receipt || !execution) {
-          throw new ConflictException('incomplete_result_receipt');
-        }
-        const operationRepo = manager.getRepository(ExecutionOperationEntity);
-        const operation = await operationRepo.findOne({
-          where: { operationId: step.operationId },
-          lock: { mode: 'pessimistic_write' },
-        });
-        if (
-          !operation ||
-          operation.stepId !== step.stepId ||
-          operation.currentAttemptId !== attempt.attemptId ||
-          operation.status !== ExecutionOperationStatus.DISPATCHED
-        ) {
-          throw new ConflictException('operation_attempt_mismatch');
-        }
+          const receipt = await manager
+            .getRepository(ExecutionResultReceiptEntity)
+            .findOne({
+              where: { attemptId: step.currentAttemptId },
+              order: { receivedAt: 'DESC' },
+            });
+          const executionRepo = manager.getRepository(ExecutionEntity);
+          const execution = await executionRepo.findOne({
+            where: { executionId: step.executionId },
+            lock: { mode: 'pessimistic_write' },
+          });
+          if (!attempt || !receipt || !execution) {
+            throw new ConflictException('incomplete_result_receipt');
+          }
+          const operationRepo = manager.getRepository(ExecutionOperationEntity);
+          const operation = await operationRepo.findOne({
+            where: { operationId: step.operationId },
+            lock: { mode: 'pessimistic_write' },
+          });
+          if (
+            !operation ||
+            operation.stepId !== step.stepId ||
+            operation.currentAttemptId !== attempt.attemptId ||
+            operation.status !== ExecutionOperationStatus.DISPATCHED
+          ) {
+            throw new ConflictException('operation_attempt_mismatch');
+          }
+          return {
+            stepRepo,
+            step,
+            attemptRepo,
+            attempt,
+            receipt,
+            executionRepo,
+            execution,
+            operationRepo,
+            operation,
+          };
+        };
 
-        const result = receipt.result as Record<string, unknown>;
-        const status = result.status;
-        const canonicalToolResult = toolResultFromStepResult(result);
-        const toolPlan = canonicalToolResult
-          ? await manager.getRepository(ExecutionToolPlanEntity).findOneBy({
-              operationId: operation.operationId,
-            })
-          : null;
-        const acceptedStatus =
-          canonicalToolResult?.status ?? readString(status, 'failed');
-        const acceptedError = canonicalToolResult
-          ? canonicalToolResult.error
-          : (result.error as Record<string, unknown> | null | undefined);
+        const interpretResult = async (
+          receipt: ExecutionResultReceiptEntity,
+          operation: ExecutionOperationEntity,
+        ) => {
+          const result = receipt.result as Record<string, unknown>;
+          const status = result.status;
+          const canonicalToolResult = toolResultFromStepResult(result);
+          const toolPlan = canonicalToolResult
+            ? await manager.getRepository(ExecutionToolPlanEntity).findOneBy({
+                operationId: operation.operationId,
+              })
+            : null;
+          const acceptedStatus =
+            canonicalToolResult?.status ?? readString(status, 'failed');
+          const acceptedError = canonicalToolResult
+            ? canonicalToolResult.error
+            : (result.error as Record<string, unknown> | null | undefined);
+          return { result, canonicalToolResult, toolPlan, acceptedStatus, acceptedError };
+        };
+
+        const pending = await loadPendingResult();
+        if (pending === null) return false;
+        const {
+          stepRepo,
+          step,
+          attemptRepo,
+          attempt,
+          receipt,
+          executionRepo,
+          execution,
+          operationRepo,
+          operation,
+        } = pending;
+        const {
+          result,
+          canonicalToolResult,
+          toolPlan,
+          acceptedStatus,
+          acceptedError,
+        } = await interpretResult(receipt, operation);
         const finishedAt = new Date();
         const executionHasTerminalIntent = this.applyAcceptedStepResult(
           execution,
