@@ -1540,8 +1540,7 @@ export class ExecutionAttemptService {
         acceptedStatus,
         canonicalToolResult,
         acceptedError,
-        toolOperationStatus,
-        executionHasTerminalIntent,
+        { toolOperationStatus, executionHasTerminalIntent },
       );
     }
     if (cancellationRequested && !executionWasTerminal) {
@@ -1578,9 +1577,14 @@ export class ExecutionAttemptService {
     canonicalToolResult: ToolResultContract | null,
     acceptedError:
       Record<string, unknown> | ToolResultContract['error'] | null | undefined,
-    toolOperationStatus: ReturnType<typeof operationStatusForToolResult> | null,
-    executionHasTerminalIntent: boolean,
+    options: {
+      toolOperationStatus:
+        | ReturnType<typeof operationStatusForToolResult>
+        | null;
+      executionHasTerminalIntent: boolean;
+    },
   ): void {
+    const { toolOperationStatus, executionHasTerminalIntent } = options;
     if (acceptedStatus === 'cancelled') {
       assertStepTransition(step.status, ExecutionStepStatus.CANCELLED);
       step.status = ExecutionStepStatus.CANCELLED;
