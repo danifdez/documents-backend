@@ -123,15 +123,18 @@ function parseBrowserReadExpectedUrl(rawExpectedUrl: unknown): string | null {
 }
 
 function parseBrowserReadMaxChars(rawMaxChars: unknown): number {
-  const requestedMaxChars = rawMaxChars ?? 20_000;
+  if (rawMaxChars === null || rawMaxChars === undefined) {
+    return 20_000;
+  }
   if (
-    !Number.isInteger(requestedMaxChars) ||
-    Number(requestedMaxChars) < 1 ||
-    Number(requestedMaxChars) > 50_000
+    typeof rawMaxChars !== 'number' ||
+    !Number.isInteger(rawMaxChars) ||
+    rawMaxChars < 1 ||
+    rawMaxChars > 50_000
   ) {
     throw new BadRequestException('invalid_arguments');
   }
-  return Number(requestedMaxChars);
+  return rawMaxChars;
 }
 
 function prepareBrowserRead(
