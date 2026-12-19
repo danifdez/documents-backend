@@ -102,6 +102,15 @@ export class ExecutionCompletionValidator {
       );
     }
     const finalMessage = finalMessages[0];
+    this.assertFinalArtifact(execution, artifacts, finalMessage, safeReply);
+  }
+
+  private assertFinalArtifact(
+    execution: ExecutionEntity,
+    artifacts: ExecutionArtifactEntity[],
+    finalMessage: ExecutionEventEntity,
+    safeReply: string,
+  ): void {
     const finalPayload = finalMessage.envelope['payload'] as Record<
       string,
       unknown
@@ -116,7 +125,20 @@ export class ExecutionCompletionValidator {
       finalPayload['contentPreview'] !== safeReply.slice(0, 512) ||
       artifact?.rootExecutionId !== execution.rootExecutionId ||
       artifact.kind !== 'model_response' ||
-      artifact.mediaType !== 'text/plain' ||
+      artifact.mediaType !== 'text/plain'
+    ) {
+      throw new BadRequestException(
+        'Runtime template final artifact differs from the completed reply',
+      );
+    }
+    this.assertFinalArtifactContent(artifact, safeReply);
+  }
+
+  private assertFinalArtifactContent(
+    artifact: ExecutionArtifactEntity,
+    safeReply: string,
+  ): void {
+    if (
       artifact.body?.toString('utf8') !== safeReply ||
       artifact.contentHash !== contentHash(Buffer.from(safeReply, 'utf8')) ||
       Number(artifact.size) !== Buffer.byteLength(safeReply, 'utf8')
