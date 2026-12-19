@@ -1748,14 +1748,7 @@ export class ExecutionService {
           where: { artifactId: input.artifactId },
         });
         if (existing) {
-          if (
-            existing.rootExecutionId !== rootExecutionId ||
-            existing.contentHash !== input.contentHash
-          ) {
-            throw new ConflictException(
-              `Artifact identity conflict: ${input.artifactId}`,
-            );
-          }
+          this.assertExistingArtifactMatches(existing, rootExecutionId, input);
           duplicates += 1;
           return;
         }
@@ -1787,6 +1780,21 @@ export class ExecutionService {
       await manager.save(execution);
       return { accepted, duplicates };
     });
+  }
+
+  private assertExistingArtifactMatches(
+    existing: ExecutionArtifactEntity,
+    rootExecutionId: string,
+    input: IncomingExecutionArtifact,
+  ): void {
+    if (
+      existing.rootExecutionId !== rootExecutionId ||
+      existing.contentHash !== input.contentHash
+    ) {
+      throw new ConflictException(
+        `Artifact identity conflict: ${input.artifactId}`,
+      );
+    }
   }
 
   private decodeIncomingArtifact(
