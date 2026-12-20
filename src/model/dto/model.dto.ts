@@ -71,6 +71,16 @@ export class ExtractEntitiesDto {
   resourceId: number;
 }
 
+export class ExtractDatesDto {
+  @IsNumber()
+  @IsNotEmpty()
+  resourceId: number;
+
+  @IsString()
+  @IsOptional()
+  sourceLanguage?: string;
+}
+
 export class KeyPointsDto {
   @IsNumber()
   @IsNotEmpty()

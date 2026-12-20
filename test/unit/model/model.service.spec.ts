@@ -13,6 +13,7 @@ describe('ModelService execution identities', () => {
     translate: '018f1d8a-54d7-7d63-a1ee-5e9a6adca702',
     'entity-extraction': '018f1d8a-54d7-7d63-a1ee-5e9a6adca703',
     'key-point': randomUUID(),
+    'date-extraction': randomUUID(),
     keywords: randomUUID(),
     ask: '018f1d8a-54d7-7d63-a1ee-5e9a6adca706',
     search: '018f1d8a-54d7-7d63-a1ee-5e9a6adca707',
@@ -107,6 +108,47 @@ describe('ModelService execution identities', () => {
         requestId: request.requestId,
         captureInference: true,
       },
+    );
+  });
+
+  it('creates date extraction with the resource publication date and language', async () => {
+    resourceService.findOne.mockResolvedValue({
+      language: 'es',
+      publicationDate: '2020-05-01',
+    });
+    await expect(service.extractDates(scope, 7, 'en')).resolves.toEqual({
+      executionId: executionIds['date-extraction'],
+    });
+    expect(executionService.create).toHaveBeenCalledWith(
+      'date-extraction',
+      expect.any(String),
+      {
+        resourceId: 7,
+        sourceContentHash: contentHash('<p>Hola mundo</p>'),
+        detectedLanguage: 'en',
+        anchorDate: '2020-05-01',
+      },
+      expect.objectContaining({
+        ownerPrincipal: scope.ownerPrincipal,
+        steps: [
+          expect.objectContaining({
+            work: expect.objectContaining({
+              taskType: 'date-extraction-map',
+              payload: expect.objectContaining({
+                content: 'Hola mundo',
+                language: 'en',
+                anchorDate: '2020-05-01',
+              }),
+            }),
+          }),
+          expect.objectContaining({
+            stepKind: 'code',
+            work: expect.objectContaining({
+              taskType: 'date-extraction-reduce',
+            }),
+          }),
+        ],
+      }),
     );
   });
 

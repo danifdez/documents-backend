@@ -7,6 +7,7 @@ import { buildSummarizeWorkflowSteps } from './summarize-workflow';
 import { buildEntityExtractionWorkflowSteps } from './entity-extraction-workflow';
 import { buildKeywordsWorkflowSteps } from './keywords-workflow';
 import { buildKeyPointWorkflowSteps } from './key-point-workflow';
+import { buildDateExtractionWorkflowSteps } from './date-extraction-workflow';
 import { VectorStoreService } from '../vector/vector-store.service';
 import { AgeGraphService } from '../graph/age-graph.service';
 import { readFeaturesFromEnv } from '../common/feature-flags';
@@ -206,6 +207,44 @@ export class ModelService {
         resourceId,
         sourceContentHash: contentHash(content),
         sourceLanguage: resource.language || 'en',
+      },
+      { steps, ownerPrincipal: scope.ownerPrincipal },
+    );
+    return { executionId: execution.executionId };
+  }
+
+  async extractDates(
+    scope: ExecutionAccessScope,
+    resourceId: number,
+    sourceLanguage?: string,
+  ): Promise<{ executionId: string }> {
+    const resource = await this.resourceService.findOne(resourceId);
+    if (!resource) {
+      throw new Error(`Resource with ID ${resourceId} not found`);
+    }
+
+    const content = await this.resourceService.getContentById(resourceId);
+    if (!content) {
+      throw new Error(`Resource with ID ${resourceId} has no content`);
+    }
+
+    const language = sourceLanguage || resource.language || null;
+    const anchorDate = resource.publicationDate
+      ? String(resource.publicationDate).slice(0, 10)
+      : null;
+    const steps = buildDateExtractionWorkflowSteps(
+      extractTextFromHtml(content),
+      language,
+      anchorDate,
+    );
+    const execution = await this.executionService.create(
+      'date-extraction',
+      ExecutionPriority.NORMAL,
+      {
+        resourceId,
+        sourceContentHash: contentHash(content),
+        detectedLanguage: language,
+        anchorDate,
       },
       { steps, ownerPrincipal: scope.ownerPrincipal },
     );

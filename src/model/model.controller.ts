@@ -10,6 +10,7 @@ import {
   SummarizeDto,
   TranslateDto,
   ExtractEntitiesDto,
+  ExtractDatesDto,
   KeyPointsDto,
   KeywordsDto,
   SemanticSearchDto,
@@ -74,6 +75,19 @@ export class ModelController {
     return this.modelService.extractEntities(
       this.executions.resolveAccessScope(user),
       body.resourceId,
+    );
+  }
+
+  @Post('extract-dates')
+  @RequirePermissions(Permission.TIMELINES)
+  async extractDates(
+    @Body() body: ExtractDatesDto,
+    @CurrentUser() user: unknown,
+  ): Promise<{ executionId: string }> {
+    return this.modelService.extractDates(
+      this.executions.resolveAccessScope(user),
+      body.resourceId,
+      body.sourceLanguage,
     );
   }
 
