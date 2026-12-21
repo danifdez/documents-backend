@@ -146,7 +146,10 @@ export class ExportService {
     const baseName = this.getBaseName(
       resource.originalName || resource.name || `resource-${resource.id}`,
     );
-    const metadata = this.buildResourceMetadata(resource, includeProjectDetails);
+    const metadata = this.buildResourceMetadata(
+      resource,
+      includeProjectDetails,
+    );
     if (resource.path) {
       const buffer = await this.fileStorageService.getFile(resource.path);
       if (buffer) {
