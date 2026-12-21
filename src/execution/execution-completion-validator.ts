@@ -355,9 +355,7 @@ export class ExecutionCompletionValidator {
     }
   }
 
-  private assertPartialContinuation(
-    partial: DeterministicPartialResult,
-  ): void {
+  private assertPartialContinuation(partial: DeterministicPartialResult): void {
     const loopPartial = partial.trigger === 'exact_tool_repeat_persisted';
     if (
       (loopPartial &&
