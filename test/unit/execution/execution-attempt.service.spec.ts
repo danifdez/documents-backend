@@ -1,3 +1,4 @@
+import { ExecutionWorkSignal } from '../../../src/execution/execution-work-signal';
 import { BadRequestException, ConflictException } from '@nestjs/common';
 import { createHash } from 'crypto';
 import { ExecutionAttemptService } from '../../../src/execution/execution-attempt.service';
@@ -33,6 +34,8 @@ const ARTIFACT_ID = '018f1d8a-54d7-7d63-a1ee-5e9a6adca709';
 
 describe('ExecutionAttemptService', () => {
   let service: ExecutionAttemptService;
+  let signal: ExecutionWorkSignal;
+  let transactionCommitted: boolean;
   let stepRepo: Record<string, jest.Mock>;
   let attemptRepo: Record<string, jest.Mock>;
   let receiptRepo: Record<string, jest.Mock>;
@@ -207,14 +210,22 @@ describe('ExecutionAttemptService', () => {
       query: jest.fn().mockResolvedValue([]),
       save: jest.fn(async (value) => value),
     };
+    signal = new ExecutionWorkSignal();
+    transactionCommitted = false;
     service = new ExecutionAttemptService(
       {
-        transaction: jest.fn(async (callback) => callback(manager)),
+        transaction: jest.fn(async (callback) => {
+          transactionCommitted = false;
+          const result = await callback(manager);
+          transactionCommitted = true;
+          return result;
+        }),
         getRepository: manager.getRepository,
         query: manager.query,
       } as any,
       undefined as any,
       artifactStorage as any,
+      signal,
     );
   });
 
@@ -1213,6 +1224,11 @@ describe('ExecutionAttemptService', () => {
   });
 
   it('stores a result before semantic processing and returns received', async () => {
+    const received = jest.fn(() => {
+      expect(transactionCommitted).toBe(true);
+      expect(receiptRepo.save).toHaveBeenCalledTimes(1);
+    });
+    signal.subscribe(received);
     const attempt = runningAttempt();
     const step = {
       ...readyStep(),
@@ -1240,6 +1256,7 @@ describe('ExecutionAttemptService', () => {
     expect(attempt.status).toBe(ExecutionStepAttemptStatus.RESULT_RECEIVED);
     expect(step.status).toBe(ExecutionStepStatus.RESULT_RECEIVED);
     expect(receiptRepo.save).toHaveBeenCalledTimes(1);
+    expect(received).toHaveBeenCalledTimes(1);
   });
 
   it('accepts a canonical tool result only for its materialized plan', async () => {
@@ -2007,6 +2024,8 @@ describe('ExecutionAttemptService', () => {
   });
 
   it('rejects a late result without mutating the current step', async () => {
+    const received = jest.fn();
+    signal.subscribe(received);
     const attempt = runningAttempt();
     const step = {
       ...readyStep(),
@@ -2031,6 +2050,7 @@ describe('ExecutionAttemptService', () => {
 
     expect(ack.code).toBe('stale_attempt');
     expect(stepRepo.save).not.toHaveBeenCalled();
+    expect(received).not.toHaveBeenCalled();
   });
 
   it('keeps start idempotent when the browser reconnects', async () => {

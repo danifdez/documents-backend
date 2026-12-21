@@ -1,3 +1,4 @@
+import { ExecutionWorkSignal } from '../../src/execution/execution-work-signal';
 import { ExecutionRequestEntity } from '../../src/execution/execution-request.entity';
 import { CreateExecutionRequests1794800000000 } from '../../migrations/1794800000000-CreateExecutionRequests';
 import { randomUUID } from 'crypto';
@@ -231,6 +232,7 @@ export function createExecutionFixture(
       dataSource,
       new ExecutionContractValidator(),
       artifactStorage,
+      new ExecutionWorkSignal(),
     );
     workerService = new WorkerService(
       dataSource.getRepository(WorkerEntity),

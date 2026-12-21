@@ -7,6 +7,7 @@ import { ExecutionService } from './execution.service';
 import { ExecutionConversationService } from './execution-conversation.service';
 import { ExecutionContractValidator } from './execution-contract-validator';
 import { ExecutionAttemptService } from './execution-attempt.service';
+import { ExecutionWorkSignal } from './execution-work-signal';
 import { ExecutionProtocolController } from './execution-protocol.controller';
 import { WorkerModule } from '../worker/worker.module';
 import { ExecutionToolPlanService } from './execution-tool-plan.service';
@@ -34,6 +35,7 @@ import { ExecutionCompletionValidator } from './execution-completion-validator';
     ExecutionConversationService,
     ExecutionContractValidator,
     ExecutionAttemptService,
+    ExecutionWorkSignal,
     ExecutionToolPlanService,
     ExecutionProgressService,
     ExecutionArtifactService,
@@ -48,6 +50,7 @@ import { ExecutionCompletionValidator } from './execution-completion-validator';
     ExecutionStreamService,
     ExecutionContractValidator,
     ExecutionAttemptService,
+    ExecutionWorkSignal,
     ExecutionToolPlanService,
     ExecutionProgressService,
     ExecutionArtifactService,

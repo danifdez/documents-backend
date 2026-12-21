@@ -1,3 +1,4 @@
+import { ExecutionWorkSignal } from '../../../src/execution/execution-work-signal';
 import os from 'node:os';
 import { TaskScheduleService } from '../../../src/task-schedule/task-schedule.service';
 
@@ -19,12 +20,14 @@ describe('TaskScheduleService', () => {
     const attempts = {
       expireStaleAttempts: jest.fn().mockResolvedValue(0),
     };
+    const signal = new ExecutionWorkSignal();
     const service = new TaskScheduleService(
       coordinator as any,
       workers as any,
       attempts as any,
+      signal,
     );
-    return { service, coordinator, workers, attempts };
+    return { service, coordinator, workers, attempts, signal };
   }
 
   it('finalizes accepted results even under resource pressure', async () => {
@@ -43,6 +46,46 @@ describe('TaskScheduleService', () => {
     expect(coordinator.finalizeReady.mock.invocationCallOrder[0]).toBeLessThan(
       coordinator.publishNotifications.mock.invocationCallOrder[0],
     );
+  });
+
+  it('processes arrivals immediately and coalesces arrivals while work is running', async () => {
+    const { service, coordinator, signal } = buildService();
+    jest.spyOn(service as any, 'getCPUAndMemoryUsage').mockReturnValue({
+      cpuUsagePercent: 10,
+      memoryUsagePercent: 90,
+      heapUsed: 100,
+    });
+    let release!: () => void;
+    const first = new Promise<number>((resolve) => {
+      release = () => resolve(0);
+    });
+    coordinator.prepareAgentWork.mockReturnValueOnce(first);
+    service.onModuleInit();
+    signal.notify();
+    expect(coordinator.prepareAgentWork).toHaveBeenCalledTimes(1);
+    signal.notify();
+    signal.notify();
+    const periodic = service.handleCron();
+    expect(coordinator.prepareAgentWork).toHaveBeenCalledTimes(1);
+    release();
+    await periodic;
+    expect(coordinator.prepareAgentWork).toHaveBeenCalledTimes(2);
+    expect(coordinator.acceptResults).toHaveBeenCalledTimes(2);
+    await service.onModuleDestroy();
+    signal.notify();
+    expect(coordinator.prepareAgentWork).toHaveBeenCalledTimes(2);
+  });
+
+  it('processes the new work produced by an accepted result immediately', async () => {
+    const { service, coordinator } = buildService();
+    jest.spyOn(service as any, 'getCPUAndMemoryUsage').mockReturnValue({
+      cpuUsagePercent: 10,
+      memoryUsagePercent: 90,
+      heapUsed: 100,
+    });
+    coordinator.acceptResults.mockResolvedValueOnce(1);
+    await service.handleCron();
+    expect(coordinator.acceptResults).toHaveBeenCalledTimes(2);
   });
 
   it('uses memory available to the process instead of raw free memory', () => {
@@ -75,6 +118,7 @@ describe('TaskScheduleService', () => {
       coordinator as any,
       workers as any,
       attempts as any,
+      new ExecutionWorkSignal(),
     );
 
     await service.handleStaleRecovery();

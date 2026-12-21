@@ -77,6 +77,7 @@ import {
   WORKSPACE_FILE_WRITE_TOOL_NAME,
 } from './execution-tool.constants';
 import { ExecutionArtifactStorageService } from './execution-artifact-storage.service';
+import { ExecutionWorkSignal } from './execution-work-signal';
 import { ExecutionEffectJournalEntity } from './execution-effect-journal.entity';
 import {
   defaultArtifactExpiry,
@@ -192,6 +193,7 @@ export class ExecutionAttemptService {
     private readonly dataSource: DataSource,
     private readonly contractValidator: ExecutionContractValidator,
     private readonly artifactStorage: ExecutionArtifactStorageService,
+    private readonly workSignal: ExecutionWorkSignal,
   ) {}
 
   async grantAttempt(
@@ -1114,7 +1116,7 @@ export class ExecutionAttemptService {
       acknowledgedAt,
     });
 
-    return await this.dataSource.transaction(async (manager) => {
+    const result = await this.dataSource.transaction(async (manager) => {
       const receiptRepo = manager.getRepository(ExecutionResultReceiptEntity);
       const existing = await receiptRepo.findOne({
         where: { attemptId: input.attemptId },
@@ -1219,6 +1221,11 @@ export class ExecutionAttemptService {
       await stepRepo.save(step);
       return ack('received', receipt.receiptId);
     });
+    // Wake the coordinator only after the receipt transaction has committed.
+    if (result.code === 'received' || result.code === 'duplicate') {
+      this.workSignal.notify();
+    }
+    return result;
   }
 
   private async isAuthorizedRecoveredLocalEffect(
