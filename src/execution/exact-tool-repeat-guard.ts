@@ -280,7 +280,8 @@ export function exactToolRepeatTerminateSignal(
       !candidateBlockSignal ||
       !application ||
       Number(application.sequence) <= Number(blockEvent.sequence) ||
-      candidateBlockSignal.operationFingerprint !== request.operationFingerprint ||
+      candidateBlockSignal.operationFingerprint !==
+        request.operationFingerprint ||
       candidateBlockSignal.operationFingerprintVersion !==
         request.operationFingerprintVersion
     ) {
