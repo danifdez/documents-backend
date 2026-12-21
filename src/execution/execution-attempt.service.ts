@@ -489,7 +489,9 @@ export class ExecutionAttemptService {
       };
       const sensitiveCapture = validateAndDetectSensitiveCapture();
 
-      const acknowledgeExistingArtifact = (existing: ExecutionArtifactEntity) =>
+      const acknowledgeExistingArtifact = (
+        existing: ExecutionArtifactEntity,
+      ) =>
         existing.rootExecutionId === execution.rootExecutionId &&
         existing.producedByAttemptId === attemptId &&
         existing.kind === artifact.kind &&
