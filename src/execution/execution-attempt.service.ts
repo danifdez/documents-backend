@@ -561,27 +561,18 @@ export class ExecutionAttemptService {
     const step = await this.dataSource
       .getRepository(ExecutionStepEntity)
       .findOneBy({ stepId: attempt.stepId });
-    const canRead =
-      step &&
-      attempt.claimedBy === workerId &&
-      step.currentAttemptId === attempt.attemptId &&
-      attempt.leaseExpiresAt > new Date() &&
-      [
-        ExecutionStepAttemptStatus.LEASED,
-        ExecutionStepAttemptStatus.RUNNING,
-      ].includes(attempt.status) &&
-      step.inputArtifactRefs.some((ref) => ref.artifactId === artifactId);
-    if (!canRead) throw new ConflictException('artifact_not_authorized');
+    if (
+      !step ||
+      !this.canReadInputArtifact(step, attempt, workerId, artifactId)
+    ) {
+      throw new ConflictException('artifact_not_authorized');
+    }
 
     const execution = await this.dataSource
       .getRepository(ExecutionEntity)
       .findOneBy({ executionId: attempt.executionId });
     if (!execution) throw new NotFoundException('execution_not_found');
-    if (
-      execution.status === ExecutionStatus.CANCELLED ||
-      execution.cancellationRequestedAt ||
-      step.status === ExecutionStepStatus.CANCELLED
-    ) {
+    if (this.isArtifactReadCancelled(execution, step)) {
       throw new ConflictException('artifact_not_authorized');
     }
     const artifact = await this.dataSource
@@ -599,6 +590,35 @@ export class ExecutionAttemptService {
       throw new NotFoundException('artifact_unavailable');
     }
     return artifact;
+  }
+
+  private canReadInputArtifact(
+    step: ExecutionStepEntity,
+    attempt: ExecutionStepAttemptEntity,
+    workerId: string,
+    artifactId: string,
+  ): boolean {
+    return (
+      attempt.claimedBy === workerId &&
+      step.currentAttemptId === attempt.attemptId &&
+      attempt.leaseExpiresAt > new Date() &&
+      [
+        ExecutionStepAttemptStatus.LEASED,
+        ExecutionStepAttemptStatus.RUNNING,
+      ].includes(attempt.status) &&
+      step.inputArtifactRefs.some((ref) => ref.artifactId === artifactId)
+    );
+  }
+
+  private isArtifactReadCancelled(
+    execution: ExecutionEntity,
+    step: ExecutionStepEntity,
+  ): boolean {
+    return (
+      execution.status === ExecutionStatus.CANCELLED ||
+      Boolean(execution.cancellationRequestedAt) ||
+      step.status === ExecutionStepStatus.CANCELLED
+    );
   }
 
   private async assignmentArtifactRefs(
