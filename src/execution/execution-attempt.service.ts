@@ -469,7 +469,10 @@ export class ExecutionAttemptService {
           ExecutionStepAttemptStatus.LEASED,
           ExecutionStepAttemptStatus.RUNNING,
         ].includes(attempt.status);
-      if (step?.currentAttemptId !== attemptId || isAttemptExpiredOrInactive()) {
+      if (
+        step?.currentAttemptId !== attemptId ||
+        isAttemptExpiredOrInactive()
+      ) {
         return ack('stale_attempt');
       }
       const execution = await manager
