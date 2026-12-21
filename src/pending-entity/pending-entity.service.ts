@@ -546,9 +546,7 @@ export class PendingEntityService {
     if (!target?.aliases) return;
     target.aliases = (target.aliases || []).filter(
       (a) =>
-        !(
-          a.value === aliasToRemove.value && a.scope === aliasToRemove.scope
-        ),
+        !(a.value === aliasToRemove.value && a.scope === aliasToRemove.scope),
     );
     await this.repository.save(target);
   }
