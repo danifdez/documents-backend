@@ -469,7 +469,11 @@ function prepareBrowserTypeText(
     .trim();
   const normalizedText = text.replace(/\s+/g, ' ').trim();
   if (
-    hasInvalidBrowserTypeTextTarget(expectedCurrentUrl, elementIndex, expectedLabel) ||
+    hasInvalidBrowserTypeTextTarget(
+      expectedCurrentUrl,
+      elementIndex,
+      expectedLabel,
+    ) ||
     hasInvalidBrowserTypeTextContent(
       expectedCurrentValue,
       normalizedCurrentValue,
