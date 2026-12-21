@@ -212,6 +212,31 @@ export class ExecutionAttemptService {
     });
   }
 
+  private eligibleWorker(
+    worker: WorkerEntity | null,
+    stepKinds: NonNullable<ClaimExecutionStepInput['stepKinds']>,
+    capabilities: NonNullable<ClaimExecutionStepInput['capabilities']>,
+  ): WorkerEntity {
+    if (worker?.status !== 'online' || worker.revokedAt) {
+      throw new ConflictException('worker_not_available');
+    }
+    if (
+      worker.workerKind === WorkerKind.MODELS &&
+      stepKinds.includes(ExecutionStepKind.TOOL)
+    ) {
+      throw new BadRequestException('models_tool_steps_not_allowed');
+    }
+    if (
+      stepKinds.some((kind) => !worker.stepKinds.includes(kind)) ||
+      capabilities.some(
+        (capability) => !worker.capabilities.includes(capability),
+      )
+    ) {
+      throw new BadRequestException('claim_capabilities_not_registered');
+    }
+    return worker;
+  }
+
   async claimReadyStep(
     input: ClaimExecutionStepInput,
   ): Promise<StepAssignment | null> {
@@ -222,27 +247,14 @@ export class ExecutionAttemptService {
 
     return await this.dataSource.transaction(async (manager) => {
       if (input.enforceRegisteredWorkerCapacity) {
-        const worker = await manager.getRepository(WorkerEntity).findOne({
-          where: { id: input.workerId },
-          lock: { mode: 'pessimistic_write' },
-        });
-        if (worker?.status !== 'online' || worker.revokedAt) {
-          throw new ConflictException('worker_not_available');
-        }
-        if (
-          worker.workerKind === WorkerKind.MODELS &&
-          stepKinds.includes(ExecutionStepKind.TOOL)
-        ) {
-          throw new BadRequestException('models_tool_steps_not_allowed');
-        }
-        if (
-          stepKinds.some((kind) => !worker.stepKinds.includes(kind)) ||
-          capabilities.some(
-            (capability) => !worker.capabilities.includes(capability),
-          )
-        ) {
-          throw new BadRequestException('claim_capabilities_not_registered');
-        }
+        const worker = this.eligibleWorker(
+          await manager.getRepository(WorkerEntity).findOne({
+            where: { id: input.workerId },
+            lock: { mode: 'pessimistic_write' },
+          }),
+          stepKinds,
+          capabilities,
+        );
         const activeAssignments = await manager
           .getRepository(ExecutionStepAttemptEntity)
           .count({
