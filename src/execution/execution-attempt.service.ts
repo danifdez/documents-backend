@@ -1258,12 +1258,13 @@ export class ExecutionAttemptService {
   ): Promise<boolean> {
     const taskType = readString(step.work?.taskType);
     if (
-      attempt.claimedBy !== LOCAL_TOOL_RUNTIME_WORKER_ID ||
-      attempt.leaseExpiresAt > now ||
-      operation.recoveryClass !==
-        ExecutionOperationRecoveryClass.EFFECT_CHECKED ||
-      !RECOVERABLE_LOCAL_EFFECT_TASKS.has(taskType) ||
-      result.effects.length !== 1
+      this.failsLocalEffectEligibility(
+        attempt,
+        operation,
+        taskType,
+        result,
+        now,
+      )
     ) {
       return false;
     }
@@ -1273,20 +1274,47 @@ export class ExecutionAttemptService {
         executionId: attempt.executionId,
         effectKey: `workspace-file:${attempt.operationId}`,
       });
+    return this.matchesRecoveredEffectJournal(journal, taskType, result);
+  }
+
+  private failsLocalEffectEligibility(
+    attempt: ExecutionStepAttemptEntity,
+    operation: ExecutionOperationEntity,
+    taskType: ReturnType<typeof readString>,
+    result: ToolResultContract,
+    now: Date,
+  ): boolean {
+    return (
+      attempt.claimedBy !== LOCAL_TOOL_RUNTIME_WORKER_ID ||
+      attempt.leaseExpiresAt > now ||
+      operation.recoveryClass !==
+        ExecutionOperationRecoveryClass.EFFECT_CHECKED ||
+      !RECOVERABLE_LOCAL_EFFECT_TASKS.has(taskType) ||
+      result.effects.length !== 1
+    );
+  }
+
+  private matchesRecoveredEffectJournal(
+    journal: ExecutionEffectJournalEntity | null,
+    taskType: ReturnType<typeof readString>,
+    result: ToolResultContract,
+  ): boolean {
     if (
       !journal ||
       !['verified', 'inconclusive'].includes(journal.status) ||
-      !journal.observation ||
-      journal.effectType !==
-        `workspace_file_${taskType === WORKSPACE_FILE_WRITE_TOOL_NAME ? 'write' : 'delete'}` ||
-      journal.resourceKey !== result.effects[0].resourceKey ||
-      journal.intent?.schemaVersion !== 'workspace-file-effect-intent/1' ||
-      journal.intent?.operation !==
-        (taskType === WORKSPACE_FILE_WRITE_TOOL_NAME ? 'write' : 'delete')
+      !journal.observation
     ) {
       return false;
     }
-    return journal.observation.effectStatus === result.effects[0].status;
+    const operation =
+      taskType === WORKSPACE_FILE_WRITE_TOOL_NAME ? 'write' : 'delete';
+    return (
+      journal.effectType === `workspace_file_${operation}` &&
+      journal.resourceKey === result.effects[0].resourceKey &&
+      journal.intent?.schemaVersion === 'workspace-file-effect-intent/1' &&
+      journal.intent?.operation === operation &&
+      journal.observation.effectStatus === result.effects[0].status
+    );
   }
 
   private hasInvalidOutputArtifactMetadata(
