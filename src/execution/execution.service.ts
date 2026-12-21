@@ -3392,9 +3392,7 @@ export class ExecutionService {
     }
     const startedPayload = start.envelope.payload as Record<string, unknown>;
     if (startedPayload.operationKind !== event.payload.operationKind) {
-      throw new BadRequestException(
-        'Operation kind changed within an attempt',
-      );
+      throw new BadRequestException('Operation kind changed within an attempt');
     }
   }
 
