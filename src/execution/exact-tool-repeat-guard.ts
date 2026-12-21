@@ -207,7 +207,8 @@ export function exactToolRepeatBlockSignal(
         (event) => Number(event.sequence) >= warningApplicationSequence,
       ) ||
       resultSources.some(
-        (event) => !event || Number(event.sequence) >= warningApplicationSequence,
+        (event) =>
+          !event || Number(event.sequence) >= warningApplicationSequence,
       )
     ) {
       return undefined;
