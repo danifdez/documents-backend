@@ -1032,7 +1032,9 @@ export class ExecutionAttemptService {
       });
 
       const applyExpiryOutcome = (): ExecutionEntity | null => {
-        const cancellationRequested = Boolean(execution?.cancellationRequestedAt);
+        const cancellationRequested = Boolean(
+          execution?.cancellationRequestedAt,
+        );
         const safelyReplayable = [
           ExecutionOperationRecoveryClass.READ_ONLY_REPLAYABLE,
           ExecutionOperationRecoveryClass.IDEMPOTENT,
