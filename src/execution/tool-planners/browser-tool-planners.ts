@@ -555,7 +555,8 @@ function assertBrowserSelectTarget(
     elementIndex > 60 ||
     !expectedLabel ||
     expectedLabel.length > 120 ||
-    expectedCurrentValue !== normalizeBrowserSelectValue(expectedCurrentValue) ||
+    expectedCurrentValue !==
+      normalizeBrowserSelectValue(expectedCurrentValue) ||
     expectedCurrentValue.length > 60
   ) {
     throw new BadRequestException('invalid_arguments');
