@@ -372,9 +372,7 @@ export class ExecutionCompletionValidator {
     }
   }
 
-  private assertPartialOperations(
-    partial: DeterministicPartialResult,
-  ): void {
+  private assertPartialOperations(partial: DeterministicPartialResult): void {
     for (const item of partial.completedOperations) {
       if (
         !item ||
