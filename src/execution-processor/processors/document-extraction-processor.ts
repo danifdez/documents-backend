@@ -63,7 +63,9 @@ export class DocumentExtractionProcessor implements ExecutionProcessor {
     const status = isMedia ? 'transcribing' : 'extracted';
     const extractedContentHash = contentHash(content);
 
-    const requireCurrentResource = (resource: ResourceEntity | null | undefined) => {
+    const requireCurrentResource = (
+      resource: ResourceEntity | null | undefined,
+    ) => {
       if (!resource) throw new DocumentExtractionResourceNotFoundError();
       if (resource.hash !== hash) {
         throw new DocumentExtractionResourceChangedError();
