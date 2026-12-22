@@ -465,33 +465,12 @@ export class ResourceService {
       file.originalname,
     );
 
-    const resourceToCreate: any = {
-      name: resourceData.name || file.originalname,
-      project: resourceData.projectId
-        ? { id: Number(resourceData.projectId) }
-        : null,
-      thread: resourceData.threadId
-        ? { id: Number(resourceData.threadId) }
-        : null,
-      hash: hash,
-      mimeType: file.mimetype,
-      originalName: resourceData.originalName || file.originalname,
-      path: result.relativePath,
-      uploadDate: new Date(),
-      fileSize: file.size,
-    };
-
-    if (resourceData.type && resourceData.type === 'webpage') {
-      resourceToCreate.type = RESOURCE_TYPE_WEBPAGE;
-    }
-
-    if (resourceData.url) {
-      resourceToCreate.url = resourceData.url;
-    }
-
-    if (resourceData.relatedTo) {
-      resourceToCreate.relatedTo = resourceData.relatedTo;
-    }
+    const resourceToCreate = this.buildResourceToCreate(
+      resourceData,
+      file,
+      hash,
+      result,
+    );
 
     const resourceCreated = await this.create(resourceToCreate);
     let executionId: string | null = null;
@@ -520,6 +499,46 @@ export class ResourceService {
     }
 
     return { success: true, resourceId: resourceCreated.id, executionId };
+  }
+
+  private buildResourceToCreate(
+    resourceData: Partial<ResourceEntity> & {
+      projectId?: string;
+      threadId?: string;
+    },
+    file: Express.Multer.File,
+    hash: string,
+    result: any,
+  ): any {
+    const resourceToCreate: any = {
+      name: resourceData.name || file.originalname,
+      project: resourceData.projectId
+        ? { id: Number(resourceData.projectId) }
+        : null,
+      thread: resourceData.threadId
+        ? { id: Number(resourceData.threadId) }
+        : null,
+      hash: hash,
+      mimeType: file.mimetype,
+      originalName: resourceData.originalName || file.originalname,
+      path: result.relativePath,
+      uploadDate: new Date(),
+      fileSize: file.size,
+    };
+
+    if (resourceData.type && resourceData.type === 'webpage') {
+      resourceToCreate.type = RESOURCE_TYPE_WEBPAGE;
+    }
+
+    if (resourceData.url) {
+      resourceToCreate.url = resourceData.url;
+    }
+
+    if (resourceData.relatedTo) {
+      resourceToCreate.relatedTo = resourceData.relatedTo;
+    }
+
+    return resourceToCreate;
   }
 
   async getFileBuffer(
