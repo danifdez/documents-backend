@@ -143,8 +143,12 @@ export class IndexedFileExtractionProcessor implements ExecutionProcessor {
     text: string,
     observation: Record<string, unknown>,
   ): Promise<{ success: false; reason: 'not_found' | 'stale' } | undefined> {
-    const { ownerType: normalizedOwnerType, ownerId, filename, checksum } =
-      this.parseVectorIngestObservation(observation);
+    const {
+      ownerType: normalizedOwnerType,
+      ownerId,
+      filename,
+      checksum,
+    } = this.parseVectorIngestObservation(observation);
     const current = await this.repository.findOne({
       where: { id: indexedFileId },
     });
