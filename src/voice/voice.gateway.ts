@@ -133,9 +133,10 @@ export class VoiceGateway
       });
     return connection.pending;
   }
-  private isInvalidStartInput(
-    input?: { requestId?: string; mediaType?: string },
-  ): boolean {
+  private isInvalidStartInput(input?: {
+    requestId?: string;
+    mediaType?: string;
+  }): boolean {
     if (input === undefined) {
       return false;
     }
