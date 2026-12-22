@@ -1502,7 +1502,13 @@ export class ExecutionAttemptService {
           const acceptedError = canonicalToolResult
             ? canonicalToolResult.error
             : (result.error as Record<string, unknown> | null | undefined);
-          return { result, canonicalToolResult, toolPlan, acceptedStatus, acceptedError };
+          return {
+            result,
+            canonicalToolResult,
+            toolPlan,
+            acceptedStatus,
+            acceptedError,
+          };
         };
 
         const pending = await loadPendingResult();
