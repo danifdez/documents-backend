@@ -18,56 +18,67 @@ export class ExecutionContractValidator {
   private readonly confirmationValidator: ValidateFunction;
 
   constructor() {
+    const ajv = this.createAjv();
+    const validators = this.getValidators(ajv);
+    this.eventValidator = validators.event;
+    this.artifactValidator = validators.artifact;
+    this.bundleValidator = validators.bundle;
+    this.assignmentValidator = validators.assignment;
+    this.resultValidator = validators.result;
+    this.toolInvocationValidator = validators.toolInvocation;
+    this.toolPlanValidator = validators.toolPlan;
+    this.toolResultValidator = validators.toolResult;
+    this.workerRegistrationValidator = validators.workerRegistration;
+    this.confirmationValidator = validators.confirmation;
+  }
+
+  private createAjv(): Ajv2020 {
     const root = this.resolveSchemaRoot();
     const ajv = new Ajv2020({ allErrors: true, strict: true });
     addFormats(ajv);
     for (const path of this.schemaPaths(root)) {
       ajv.addSchema(JSON.parse(readFileSync(path, 'utf8')));
     }
-    this.eventValidator = ajv.getSchema(
-      'https://documents.local/harness/v1/schemas/execution-event.schema.json',
-    );
-    this.artifactValidator = ajv.getSchema(
-      'https://documents.local/harness/v1/schemas/artifact-manifest.schema.json',
-    );
-    this.bundleValidator = ajv.getSchema(
-      'https://documents.local/harness/v1/schemas/execution-bundle.schema.json',
-    );
-    this.assignmentValidator = ajv.getSchema(
-      'https://documents.local/harness/v1/schemas/step-assignment.schema.json',
-    );
-    this.resultValidator = ajv.getSchema(
-      'https://documents.local/harness/v1/schemas/step-result.schema.json',
-    );
-    this.toolInvocationValidator = ajv.getSchema(
-      'https://documents.local/harness/v1/schemas/tool-invocation.schema.json',
-    );
-    this.toolPlanValidator = ajv.getSchema(
-      'https://documents.local/harness/v1/schemas/tool-plan.schema.json',
-    );
-    this.toolResultValidator = ajv.getSchema(
-      'https://documents.local/harness/v1/schemas/tool-result.schema.json',
-    );
-    this.workerRegistrationValidator = ajv.getSchema(
-      'https://documents.local/harness/v1/schemas/worker-registration.schema.json',
-    );
-    this.confirmationValidator = ajv.getSchema(
-      'https://documents.local/harness/v1/schemas/confirmation.schema.json',
-    );
-    if (
-      !this.eventValidator ||
-      !this.artifactValidator ||
-      !this.bundleValidator ||
-      !this.assignmentValidator ||
-      !this.resultValidator ||
-      !this.toolInvocationValidator ||
-      !this.toolPlanValidator ||
-      !this.toolResultValidator ||
-      !this.workerRegistrationValidator ||
-      !this.confirmationValidator
-    ) {
+    return ajv;
+  }
+
+  private getValidators(ajv: Ajv2020) {
+    const validators = {
+      event: ajv.getSchema(
+        'https://documents.local/harness/v1/schemas/execution-event.schema.json',
+      ),
+      artifact: ajv.getSchema(
+        'https://documents.local/harness/v1/schemas/artifact-manifest.schema.json',
+      ),
+      bundle: ajv.getSchema(
+        'https://documents.local/harness/v1/schemas/execution-bundle.schema.json',
+      ),
+      assignment: ajv.getSchema(
+        'https://documents.local/harness/v1/schemas/step-assignment.schema.json',
+      ),
+      result: ajv.getSchema(
+        'https://documents.local/harness/v1/schemas/step-result.schema.json',
+      ),
+      toolInvocation: ajv.getSchema(
+        'https://documents.local/harness/v1/schemas/tool-invocation.schema.json',
+      ),
+      toolPlan: ajv.getSchema(
+        'https://documents.local/harness/v1/schemas/tool-plan.schema.json',
+      ),
+      toolResult: ajv.getSchema(
+        'https://documents.local/harness/v1/schemas/tool-result.schema.json',
+      ),
+      workerRegistration: ajv.getSchema(
+        'https://documents.local/harness/v1/schemas/worker-registration.schema.json',
+      ),
+      confirmation: ajv.getSchema(
+        'https://documents.local/harness/v1/schemas/confirmation.schema.json',
+      ),
+    };
+    if (Object.values(validators).some((validator) => !validator)) {
       throw new Error('Canonical execution v1 schemas are incomplete');
     }
+    return validators as Record<keyof typeof validators, ValidateFunction>;
   }
 
   assertEvent(value: Record<string, unknown>): void {
