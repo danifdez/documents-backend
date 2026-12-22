@@ -68,6 +68,43 @@ function operationBudgetSnapshot(
   return { normal, tool };
 }
 
+function assertCompatibleExistingGrant(
+  existing: OperationBudgetGrant,
+  request: ProgressGrantRequest,
+): void {
+  const comparableRequest = structuredClone(
+    request.requestedPolicy,
+  ) as Record<string, unknown>;
+  if (existing.requestedPolicy.normalInferenceSoftLimit === undefined) {
+    delete comparableRequest.normalInferenceSoftLimit;
+  }
+  if (existing.requestedPolicy.toolCallSoftLimit === undefined) {
+    delete comparableRequest.toolCallSoftLimit;
+  }
+  if (existing.requestedPolicy.exactToolRepeatWarning === undefined) {
+    delete comparableRequest.exactToolRepeatWarning;
+  }
+  if (
+    existing.requestedPolicy.exactToolRepeatBlockAfterWarning === undefined
+  ) {
+    delete comparableRequest.exactToolRepeatBlockAfterWarning;
+  }
+  if (
+    existing.requestedPolicy.exactToolRepeatTerminateAfterBlock === undefined
+  ) {
+    delete comparableRequest.exactToolRepeatTerminateAfterBlock;
+  }
+  if (
+    existing.loopId !== request.loopId ||
+    canonicalJson(existing.requestedPolicy) !==
+      canonicalJson(comparableRequest)
+  ) {
+    throw new ConflictException(
+      'An incompatible progress grant already exists',
+    );
+  }
+}
+
 @Injectable()
 export class ExecutionProgressService {
   constructor(
@@ -109,39 +146,7 @@ export class ExecutionProgressService {
         progress.ledger.operationBudget?.grants ?? {},
       )[0];
       if (existing) {
-        const comparableRequest = structuredClone(
-          request.requestedPolicy,
-        ) as Record<string, unknown>;
-        if (existing.requestedPolicy.normalInferenceSoftLimit === undefined) {
-          delete comparableRequest.normalInferenceSoftLimit;
-        }
-        if (existing.requestedPolicy.toolCallSoftLimit === undefined) {
-          delete comparableRequest.toolCallSoftLimit;
-        }
-        if (existing.requestedPolicy.exactToolRepeatWarning === undefined) {
-          delete comparableRequest.exactToolRepeatWarning;
-        }
-        if (
-          existing.requestedPolicy.exactToolRepeatBlockAfterWarning ===
-          undefined
-        ) {
-          delete comparableRequest.exactToolRepeatBlockAfterWarning;
-        }
-        if (
-          existing.requestedPolicy.exactToolRepeatTerminateAfterBlock ===
-          undefined
-        ) {
-          delete comparableRequest.exactToolRepeatTerminateAfterBlock;
-        }
-        if (
-          existing.loopId !== request.loopId ||
-          canonicalJson(existing.requestedPolicy) !==
-            canonicalJson(comparableRequest)
-        ) {
-          throw new ConflictException(
-            'An incompatible progress grant already exists',
-          );
-        }
+        assertCompatibleExistingGrant(existing, request);
         const event = rows.find(
           (row) =>
             (row.envelope.payload as Record<string, any>)?.grant?.grantId ===
