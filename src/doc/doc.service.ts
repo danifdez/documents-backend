@@ -68,6 +68,13 @@ export class DocService {
   }
 
   async update(id: number, dto: UpdateDocDto): Promise<DocEntity | null> {
+    const data = this.buildUpdateData(dto);
+    const doc = await this.repository.preload({ id, ...data });
+    if (!doc) return null;
+    return await this.repository.save(doc);
+  }
+
+  private buildUpdateData(dto: UpdateDocDto): Partial<DocEntity> {
     const data: Partial<DocEntity> = {};
     if (dto.name !== undefined) data.name = dto.name;
     if (dto.content !== undefined) data.content = dto.content;
@@ -79,9 +86,7 @@ export class DocService {
       data.thread = dto.threadId ? ({ id: dto.threadId } as any) : null;
     if (dto.resourceId !== undefined)
       data.resource = dto.resourceId ? ({ id: dto.resourceId } as any) : null;
-    const doc = await this.repository.preload({ id, ...data });
-    if (!doc) return null;
-    return await this.repository.save(doc);
+    return data;
   }
 
   async remove(id: number): Promise<{ deleted: boolean }> {
