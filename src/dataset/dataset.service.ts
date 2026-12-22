@@ -797,24 +797,34 @@ export class DatasetService {
       if (!validKeys.has(key)) continue;
 
       const field = schema.find((f) => f.key === key);
-      if (!field || value === undefined || value === null || value === '') {
-        if (value === '' || value === null) clean[key] = null;
+      if (!field || this.isBlankRecordValue(value)) {
+        if (this.isExplicitNullValue(value)) clean[key] = null;
         continue;
       }
 
-      switch (field.type) {
-        case 'number':
-          clean[key] = Number(value);
-          break;
-        case 'boolean':
-          clean[key] = value === true || value === 'true';
-          break;
-        default:
-          clean[key] = value;
-      }
+      clean[key] = this.coerceRecordValue(field, value);
     }
 
     return clean;
+  }
+
+  private isBlankRecordValue(value: unknown): boolean {
+    return value === undefined || value === null || value === '';
+  }
+
+  private isExplicitNullValue(value: unknown): boolean {
+    return value === '' || value === null;
+  }
+
+  private coerceRecordValue(field: DatasetField, value: any): any {
+    switch (field.type) {
+      case 'number':
+        return Number(value);
+      case 'boolean':
+        return value === true || value === 'true';
+      default:
+        return value;
+    }
   }
 
   async bulkDeleteRecords(
