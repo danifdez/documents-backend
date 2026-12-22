@@ -1,7 +1,7 @@
 import { VectorStoreService } from '../../../src/vector/vector-store.service';
 
 describe('VectorStoreService', () => {
-  const embedding = [1, ...Array(383).fill(0)];
+  const embedding = [1, ...Array(767).fill(0)];
   let manager: { query: jest.Mock };
   let dataSource: { query: jest.Mock; transaction: jest.Mock };
   let service: VectorStoreService;
@@ -27,7 +27,7 @@ describe('VectorStoreService', () => {
     const candidates = await service.workspaceCandidates(2);
     const artifact = service.vectorCandidatesArtifact(candidates);
 
-    expect(candidates[0].embedding).toHaveLength(384);
+    expect(candidates[0].embedding).toHaveLength(768);
     expect(dataSource.query.mock.calls[0][0]).toContain(
       "source_type IN ('resource', 'doc', 'knowledge')",
     );
@@ -44,7 +44,7 @@ describe('VectorStoreService', () => {
         [{ id: 'bad', embedding: [1], payload: {} }],
         manager as any,
       ),
-    ).rejects.toThrow('384 finite values');
+    ).rejects.toThrow('768 finite values');
     expect(manager.query).not.toHaveBeenCalled();
   });
 

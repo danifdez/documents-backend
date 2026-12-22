@@ -1,7 +1,7 @@
 import { Injectable } from '@nestjs/common';
 import { DataSource, EntityManager } from 'typeorm';
 
-const EMBEDDING_DIMENSIONS = 384;
+const EMBEDDING_DIMENSIONS = 768;
 const MAX_CANDIDATES = 5_000;
 
 export interface VectorPointInput {
