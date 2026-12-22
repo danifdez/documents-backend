@@ -155,6 +155,19 @@ export function assertInferenceRuntimeCapture(
   step: ExecutionStepEntity,
   attemptId: string,
 ): boolean {
+  const value = parseInferenceRuntimeCaptureBody(body);
+  if (!Object.hasOwn(value, 'templates')) return false;
+  const pool = value.templates;
+  if (!pool || typeof pool !== 'object' || Array.isArray(pool))
+    rejectInvalidInferenceRuntime();
+  if (Object.keys(pool).length === 0) return false;
+  validateInferenceRuntimeIdentity(value, execution, step, attemptId);
+  validateInferenceRuntimeCallLimits(value.calls, pool);
+  validateInferenceRuntimeTemplates(value.calls, pool);
+  return true;
+}
+
+function parseInferenceRuntimeCaptureBody(body: Buffer): Record<string, any> {
   let value: Record<string, any>;
   try {
     value = JSON.parse(body.toString('utf8'));
@@ -163,24 +176,46 @@ export function assertInferenceRuntimeCapture(
   }
   if (!value || typeof value !== 'object' || Array.isArray(value))
     rejectInvalidInferenceRuntime();
-  if (!Object.hasOwn(value, 'templates')) return false;
-  const pool = value.templates;
-  if (!pool || typeof pool !== 'object' || Array.isArray(pool))
-    rejectInvalidInferenceRuntime();
-  if (Object.keys(pool).length === 0) return false;
+  return value;
+}
+
+function validateInferenceRuntimeIdentity(
+  value: Record<string, any>,
+  execution: ExecutionEntity,
+  step: ExecutionStepEntity,
+  attemptId: string,
+): void {
   if (
     !inferenceCaptureAuthorized(execution, step) ||
     value.schemaVersion !== 'inference-runtime/1' ||
     value.executionId !== execution.executionId ||
     value.stepId !== step.stepId ||
     value.operationId !== step.operationId ||
-    value.attemptId !== attemptId ||
-    !Array.isArray(value.calls) ||
-    value.calls.length > 128 ||
+    value.attemptId !== attemptId
+  )
+    rejectInvalidInferenceRuntime();
+}
+
+function validateInferenceRuntimeCallLimits(
+  calls: unknown,
+  pool: Record<string, any>,
+): void {
+  if (
+    !Array.isArray(calls) ||
+    calls.length > 128 ||
     Object.keys(pool).length > 256
   )
     rejectInvalidInferenceRuntime();
-  const references = inferenceRuntimeTemplateReferences(value.calls);
+}
+
+function validateInferenceRuntimeTemplates(
+  calls: Array<{
+    callIndex: number;
+    engine?: { properties?: Record<string, unknown> };
+  }>,
+  pool: Record<string, any>,
+): void {
+  const references = inferenceRuntimeTemplateReferences(calls);
   for (const [hash, template] of Object.entries(pool)) {
     if (
       typeof template !== 'string' ||
@@ -194,7 +229,6 @@ export function assertInferenceRuntimeCapture(
   }
   if (Buffer.byteLength(JSON.stringify(pool), 'utf8') > 256 * 1024)
     rejectInvalidInferenceRuntime();
-  return true;
 }
 
 function inferenceRuntimeTemplateReferences(
