@@ -610,7 +610,12 @@ function prepareBrowserSelectOption(
   const expectedCurrentUrl = invocation.arguments.expectedCurrentUrl.trim();
   const elementIndex = Number(invocation.arguments.elementIndex);
   const expectedLabel = invocation.arguments.expectedLabel.trim();
-  assertBrowserSelectTarget(expectedCurrentUrl, elementIndex, expectedLabel, expectedCurrentValue);
+  assertBrowserSelectTarget(
+    expectedCurrentUrl,
+    elementIndex,
+    expectedLabel,
+    expectedCurrentValue,
+  );
   assertBrowserSelectOptionValues(optionValue, expectedOptionLabel);
   const preparedAt = new Date();
   const expiresAt = new Date(preparedAt.getTime() + CONFIRMATION_TIMEOUT_MS);
