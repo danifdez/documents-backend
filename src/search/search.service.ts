@@ -612,34 +612,52 @@ export class SearchService {
       return [];
     }
 
+    return this.collectTimelineMatches(timelines, normalized);
+  }
+
+  private collectTimelineMatches(
+    timelines: any[],
+    normalized: string,
+  ): PageTimelineMatch[] {
     const matches: PageTimelineMatch[] = [];
     for (const timeline of timelines) {
       const events = Array.isArray(timeline.timelineData)
         ? timeline.timelineData
         : [];
       for (const event of events) {
-        // La fecha de inicio manda; si no aparece, se prueba con la de fin,
-        // que es como se escribe un periodo en prosa.
-        const found =
-          matchDateInText(normalized, event?.date) ??
-          matchDateInText(normalized, event?.endDate);
-        if (!found) {
-          continue;
+        const match = this.toTimelineMatch(normalized, timeline, event);
+        if (match) {
+          matches.push(match);
         }
-        matches.push({
-          timelineId: timeline.id,
-          timelineName: timeline.name,
-          eventId: event.id ?? null,
-          title: event.title ?? '',
-          date: event.date,
-          endDate: event.endDate ?? null,
-          description: event.description ?? null,
-          matchedTerm: found.term,
-          precision: found.precision,
-        });
       }
     }
     return matches;
+  }
+
+  private toTimelineMatch(
+    normalized: string,
+    timeline: any,
+    event: any,
+  ): PageTimelineMatch | null {
+    // Start date takes precedence; if absent, fall back to end date,
+    // matching how a period is written in prose.
+    const found =
+      matchDateInText(normalized, event?.date) ??
+      matchDateInText(normalized, event?.endDate);
+    if (!found) {
+      return null;
+    }
+    return {
+      timelineId: timeline.id,
+      timelineName: timeline.name,
+      eventId: event.id ?? null,
+      title: event.title ?? '',
+      date: event.date,
+      endDate: event.endDate ?? null,
+      description: event.description ?? null,
+      matchedTerm: found.term,
+      precision: found.precision,
+    };
   }
 
   async matchBibliographyInText(
