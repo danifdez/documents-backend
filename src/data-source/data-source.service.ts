@@ -74,7 +74,7 @@ export class DataSourceService {
   }
 
   async create(dto: CreateDataSourceDto): Promise<any> {
-    const provider = this.requireValidProvider(dto);
+    this.requireValidProvider(dto);
 
     const entity = this.repo.create({
       name: dto.name,
