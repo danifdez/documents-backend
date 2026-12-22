@@ -92,13 +92,7 @@ export class ExecutionCoordinatorService {
       const finalizingFailure =
         execution.phase === 'domain_failure_finalization';
       const result = await processor.process(execution);
-      if (
-        finalizingFailure ||
-        (result &&
-          typeof result === 'object' &&
-          'success' in result &&
-          result.success === false)
-      ) {
+      if (this.hasRejectedFinalization(finalizingFailure, result)) {
         const previousError = execution.error as Record<string, unknown> | null;
         const message =
           [result.message, result.reason, previousError?.message].find(
@@ -128,6 +122,21 @@ export class ExecutionCoordinatorService {
       );
       await this.executionService.markAsFailed(execution.executionId, message);
     }
+  }
+
+  private hasRejectedFinalization(
+    finalizingFailure: boolean,
+    result: unknown,
+  ): boolean {
+    if (finalizingFailure) {
+      return true;
+    }
+    return (
+      result !== null &&
+      typeof result === 'object' &&
+      'success' in result &&
+      result.success === false
+    );
   }
 
   recoverStaleFinalizations(staleAfterMs: number): Promise<number> {
