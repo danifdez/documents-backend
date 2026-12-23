@@ -69,61 +69,99 @@ function outcomeKind(value: unknown): string | null {
     : null;
 }
 
+function executionIsPending(snapshot: TerminalCandidateSnapshot): boolean {
+  return (
+    snapshot.status === ExecutionStatus.RUNNING &&
+    snapshot.phase === COORDINATION_PENDING_PHASE
+  );
+}
+
+function hasActiveSteps(steps: TerminalCandidateSnapshot['steps']): boolean {
+  return steps.some((step) => ACTIVE_STEP_STATUSES.has(step.status));
+}
+
+function hasPendingContinuation(
+  steps: TerminalCandidateSnapshot['steps'],
+): boolean {
+  return steps.some(
+    (step) =>
+      step.stepKind === ExecutionStepKind.INFERENCE &&
+      step.status === ExecutionStepStatus.COMPLETED &&
+      outcomeKind(step.result) === 'tool_requests' &&
+      (!step.continuationProcessed ||
+        (!step.continuationStepId && !step.terminalCandidatePrepared)),
+  );
+}
+
+function hasPendingRepair(steps: TerminalCandidateSnapshot['steps']): boolean {
+  return steps.some(
+    (step) =>
+      step.stepKind === ExecutionStepKind.INFERENCE &&
+      step.status === ExecutionStepStatus.COMPLETED &&
+      outcomeKind(step.result) === 'invalid' &&
+      !step.terminalCandidatePrepared,
+  );
+}
+
+function hasUnresolvedOperation(
+  statuses: TerminalCandidateSnapshot['operationStatuses'],
+): boolean {
+  return statuses.some((status) =>
+    UNRESOLVED_OPERATION_STATUSES.has(status),
+  );
+}
+
+function hasResult(snapshot: TerminalCandidateSnapshot): boolean {
+  return snapshot.result !== null && snapshot.result !== undefined;
+}
+
+function pushBlockerWhen(
+  blockers: TerminalCandidateBlocker[],
+  condition: unknown,
+  blocker: TerminalCandidateBlocker,
+): void {
+  if (condition) blockers.push(blocker);
+}
+
 function terminalCandidateBlockers(
   snapshot: TerminalCandidateSnapshot,
 ): TerminalCandidateBlocker[] {
   const blockers: TerminalCandidateBlocker[] = [];
-  if (
-    snapshot.status !== ExecutionStatus.RUNNING ||
-    snapshot.phase !== COORDINATION_PENDING_PHASE
-  ) {
-    blockers.push('execution_not_pending');
-  }
-  if (snapshot.cancellationRequested) blockers.push('cancellation_requested');
-  if (!snapshot.steps.length) blockers.push('no_steps');
-  if (snapshot.steps.some((step) => ACTIVE_STEP_STATUSES.has(step.status))) {
-    blockers.push('active_steps');
-  }
-  if (
-    snapshot.steps.some(
-      (step) =>
-        step.stepKind === ExecutionStepKind.INFERENCE &&
-        step.status === ExecutionStepStatus.COMPLETED &&
-        outcomeKind(step.result) === 'tool_requests' &&
-        (!step.continuationProcessed ||
-          (!step.continuationStepId && !step.terminalCandidatePrepared)),
-    )
-  ) {
-    blockers.push('pending_continuation');
-  }
-  if (
-    snapshot.steps.some(
-      (step) =>
-        step.stepKind === ExecutionStepKind.INFERENCE &&
-        step.status === ExecutionStepStatus.COMPLETED &&
-        outcomeKind(step.result) === 'invalid' &&
-        !step.terminalCandidatePrepared,
-    )
-  ) {
-    blockers.push('pending_repair');
-  }
-  if (snapshot.pendingConfirmations > 0) {
-    blockers.push('pending_confirmation');
-  }
-  if (snapshot.unmaterializedToolPlans > 0) {
-    blockers.push('unmaterialized_tool_plan');
-  }
-  if (snapshot.activeChildren > 0) blockers.push('active_child');
-  if (
-    snapshot.operationStatuses.some((status) =>
-      UNRESOLVED_OPERATION_STATUSES.has(status),
-    )
-  ) {
-    blockers.push('unresolved_operation');
-  }
-  if (snapshot.result === null || snapshot.result === undefined) {
-    blockers.push('missing_result');
-  }
+  pushBlockerWhen(
+    blockers,
+    !executionIsPending(snapshot),
+    'execution_not_pending',
+  );
+  pushBlockerWhen(
+    blockers,
+    snapshot.cancellationRequested,
+    'cancellation_requested',
+  );
+  pushBlockerWhen(blockers, !snapshot.steps.length, 'no_steps');
+  pushBlockerWhen(blockers, hasActiveSteps(snapshot.steps), 'active_steps');
+  pushBlockerWhen(
+    blockers,
+    hasPendingContinuation(snapshot.steps),
+    'pending_continuation',
+  );
+  pushBlockerWhen(blockers, hasPendingRepair(snapshot.steps), 'pending_repair');
+  pushBlockerWhen(
+    blockers,
+    snapshot.pendingConfirmations > 0,
+    'pending_confirmation',
+  );
+  pushBlockerWhen(
+    blockers,
+    snapshot.unmaterializedToolPlans > 0,
+    'unmaterialized_tool_plan',
+  );
+  pushBlockerWhen(blockers, snapshot.activeChildren > 0, 'active_child');
+  pushBlockerWhen(
+    blockers,
+    hasUnresolvedOperation(snapshot.operationStatuses),
+    'unresolved_operation',
+  );
+  pushBlockerWhen(blockers, !hasResult(snapshot), 'missing_result');
   return blockers;
 }
 
