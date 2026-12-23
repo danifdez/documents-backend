@@ -269,25 +269,10 @@ export class ExecutionToolRuntimeService {
     try {
       if (confirmationStatus && confirmationStatus !== 'approved') {
         result = this.notExecutedResult(plan, confirmationStatus);
-      } else if (plan.toolName === DOCUMENT_SEARCH_TOOL_NAME) {
-        result = await this.executeDocumentsSearch(plan);
-      } else if (plan.toolName === AGENT_DELEGATE_TOOL_NAME) {
-        result = await this.executeAgentDelegation(assignment, plan);
       } else if (plan.toolName === SKILL_RESOURCE_LOAD_TOOL_NAME) {
         result = this.executeSkillResourceLoad(plan);
-      } else if (plan.toolName === WORKSPACE_FILE_READ_TOOL_NAME) {
-        result = await this.executeWorkspaceFileRead(plan);
-      } else if (plan.toolName === WORKSPACE_FILE_LIST_TOOL_NAME) {
-        result = await this.executeWorkspaceFileList(plan);
-      } else if (plan.toolName === WORKSPACE_FILE_SEARCH_TOOL_NAME) {
-        result = await this.executeWorkspaceFileSearch(plan);
-      } else if (
-        plan.toolName === WORKSPACE_FILE_WRITE_TOOL_NAME ||
-        plan.toolName === WORKSPACE_FILE_DELETE_TOOL_NAME
-      ) {
-        result = await this.executeWorkspaceFileMutation(assignment, plan);
       } else {
-        result = await this.executeUserTaskCreate(plan);
+        result = await this.executeAsyncToolPlan(assignment, plan);
       }
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);
@@ -312,6 +297,34 @@ export class ExecutionToolRuntimeService {
       };
     }
     await this.submitResult(assignment, result, false);
+  }
+
+  private executeAsyncToolPlan(
+    assignment: StepAssignment,
+    plan: ToolPlanContract,
+  ): ToolResultContract | Promise<ToolResultContract> {
+    if (plan.toolName === DOCUMENT_SEARCH_TOOL_NAME) {
+      return this.executeDocumentsSearch(plan);
+    }
+    if (plan.toolName === AGENT_DELEGATE_TOOL_NAME) {
+      return this.executeAgentDelegation(assignment, plan);
+    }
+    if (plan.toolName === WORKSPACE_FILE_READ_TOOL_NAME) {
+      return this.executeWorkspaceFileRead(plan);
+    }
+    if (plan.toolName === WORKSPACE_FILE_LIST_TOOL_NAME) {
+      return this.executeWorkspaceFileList(plan);
+    }
+    if (plan.toolName === WORKSPACE_FILE_SEARCH_TOOL_NAME) {
+      return this.executeWorkspaceFileSearch(plan);
+    }
+    if (
+      plan.toolName === WORKSPACE_FILE_WRITE_TOOL_NAME ||
+      plan.toolName === WORKSPACE_FILE_DELETE_TOOL_NAME
+    ) {
+      return this.executeWorkspaceFileMutation(assignment, plan);
+    }
+    return this.executeUserTaskCreate(plan);
   }
 
   private async submitResult(
