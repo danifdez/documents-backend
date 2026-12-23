@@ -85,9 +85,7 @@ function assertCompatibleExistingGrant(
   if (existing.requestedPolicy.exactToolRepeatWarning === undefined) {
     delete comparableRequest.exactToolRepeatWarning;
   }
-  if (
-    existing.requestedPolicy.exactToolRepeatBlockAfterWarning === undefined
-  ) {
+  if (existing.requestedPolicy.exactToolRepeatBlockAfterWarning === undefined) {
     delete comparableRequest.exactToolRepeatBlockAfterWarning;
   }
   if (
