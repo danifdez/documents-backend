@@ -638,12 +638,7 @@ export class VoiceService implements OnModuleInit, OnModuleDestroy {
     session: VoiceSession,
     payload: { text?: string; isFinal?: boolean },
   ): Promise<void> {
-    if (
-      typeof payload.text !== 'string' ||
-      typeof payload.isFinal !== 'boolean' ||
-      Buffer.byteLength(payload.text) > 1024 * 1024
-    )
-      throw new Error('Invalid voice result');
+    this.assertValidVoiceResult(payload);
     if (payload.isFinal) {
       const row = await this.finish(
         session,
@@ -673,6 +668,18 @@ export class VoiceService implements OnModuleInit, OnModuleDestroy {
     if (payload.isFinal) {
       this.releaseWorker(worker, 'final');
     }
+  }
+
+  private assertValidVoiceResult(payload: {
+    text?: string;
+    isFinal?: boolean;
+  }): void {
+    if (
+      typeof payload.text !== 'string' ||
+      typeof payload.isFinal !== 'boolean' ||
+      Buffer.byteLength(payload.text) > 1024 * 1024
+    )
+      throw new Error('Invalid voice result');
   }
 
   private async onEvidence(
