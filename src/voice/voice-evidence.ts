@@ -51,18 +51,7 @@ export function assertVoiceEvidence(kind: string, value: any): void {
   assertVoiceCall(value);
 }
 
-function assertVoiceRuntime(value: any): void {
-  keys(value, [
-    'schemaVersion',
-    'model',
-    'engine',
-    'decoder',
-    'requested',
-    'codeFingerprint',
-    'runtimeFingerprint',
-    'omissions',
-  ]);
-  if (value.schemaVersion !== 'voice-runtime/1') reject();
+function assertVoiceModel(value: any): void {
   keys(value.model, ['sha256', 'files']);
   hash(value.model.sha256);
   files(value.model.files, 'name', [
@@ -80,6 +69,9 @@ function assertVoiceRuntime(value: any): void {
     value.model.sha256 !== canonicalHash(value.model.files)
   )
     reject();
+}
+
+function assertVoiceEngine(value: any): void {
   keys(value.engine, [
     'name',
     'packages',
@@ -105,6 +97,9 @@ function assertVoiceRuntime(value: any): void {
   )
     reject();
   value.engine.deviceIndex.forEach((index) => integer(index, 63));
+}
+
+function assertVoiceDecoder(value: any): void {
   keys(value.decoder, [
     'name',
     'sha256',
@@ -120,16 +115,41 @@ function assertVoiceRuntime(value: any): void {
   )
     reject();
   hash(value.decoder.sha256);
-  hash(value.codeFingerprint);
-  hash(value.runtimeFingerprint);
+}
+
+function assertVoiceRequested(value: any): void {
   keys(value.requested, ['device', 'computeType']);
   word(value.requested.device);
   word(value.requested.computeType);
+}
+
+function assertVoiceOmissions(value: any): void {
   if (
     JSON.stringify(value.omissions) !==
     JSON.stringify(['engine.unreported_generation_defaults'])
   )
     reject();
+}
+
+function assertVoiceRuntime(value: any): void {
+  keys(value, [
+    'schemaVersion',
+    'model',
+    'engine',
+    'decoder',
+    'requested',
+    'codeFingerprint',
+    'runtimeFingerprint',
+    'omissions',
+  ]);
+  if (value.schemaVersion !== 'voice-runtime/1') reject();
+  assertVoiceModel(value);
+  assertVoiceEngine(value);
+  assertVoiceDecoder(value);
+  hash(value.codeFingerprint);
+  hash(value.runtimeFingerprint);
+  assertVoiceRequested(value);
+  assertVoiceOmissions(value);
 }
 
 function assertVoiceCall(value: any): void {
