@@ -105,7 +105,8 @@ function assertInferenceExchangeRequest(value: InferenceExchangeValue): void {
     value.callIndex > 4 ||
     value.request?.method !== 'POST' ||
     !['/completion', '/v1/chat/completions'].includes(value.request?.path)
-  ) rejectInvalidInferenceExchange();
+  )
+    rejectInvalidInferenceExchange();
 }
 
 function assertInferenceExchangeKeys(object: unknown, allowed: string[]): void {
