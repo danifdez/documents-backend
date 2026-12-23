@@ -90,7 +90,12 @@ function rejectInvalidInferenceExchange(): never {
   throw new BadRequestException('invalid_inference_exchange');
 }
 
-function assertInferenceExchangeEnvelope(value: InferenceExchangeValue, execution: ExecutionEntity, step: ExecutionStepEntity, attemptId: string): void {
+function assertInferenceExchangeEnvelope(
+  value: InferenceExchangeValue,
+  execution: ExecutionEntity,
+  step: ExecutionStepEntity,
+  attemptId: string,
+): void {
   if (
     value?.schemaVersion !== 'inference-exchange/1' ||
     value.executionId !== execution.executionId ||
