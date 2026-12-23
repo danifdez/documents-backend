@@ -72,9 +72,10 @@ function assertCompatibleExistingGrant(
   existing: OperationBudgetGrant,
   request: ProgressGrantRequest,
 ): void {
-  const comparableRequest = structuredClone(
-    request.requestedPolicy,
-  ) as Record<string, unknown>;
+  const comparableRequest = structuredClone(request.requestedPolicy) as Record<
+    string,
+    unknown
+  >;
   if (existing.requestedPolicy.normalInferenceSoftLimit === undefined) {
     delete comparableRequest.normalInferenceSoftLimit;
   }
