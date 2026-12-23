@@ -57,7 +57,12 @@ export function inferenceCaptureAuthorized(
   );
 }
 
-export function assertInferenceExchange(body: Buffer, execution: ExecutionEntity, step: ExecutionStepEntity, attemptId: string): void {
+export function assertInferenceExchange(
+  body: Buffer,
+  execution: ExecutionEntity,
+  step: ExecutionStepEntity,
+  attemptId: string,
+): void {
   if (!inferenceCaptureAuthorized(execution, step)) rejectInvalidInferenceExchange();
   let value: InferenceExchangeValue;
   try {
