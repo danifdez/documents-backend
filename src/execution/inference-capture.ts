@@ -166,7 +166,8 @@ function assertInferenceExchangeCompleted(value: InferenceExchangeValue): void {
       typeof value.response?.bodyBase64 !== 'string' ||
       value.response.status < 200 ||
       value.response.status >= 300)
-  ) rejectInvalidInferenceExchange();
+  )
+    rejectInvalidInferenceExchange();
 }
 
 export const INFERENCE_RUNTIME_KIND = 'inference_runtime';
