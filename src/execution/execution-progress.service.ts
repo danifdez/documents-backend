@@ -96,8 +96,7 @@ function assertCompatibleExistingGrant(
   }
   if (
     existing.loopId !== request.loopId ||
-    canonicalJson(existing.requestedPolicy) !==
-      canonicalJson(comparableRequest)
+    canonicalJson(existing.requestedPolicy) !== canonicalJson(comparableRequest)
   ) {
     throw new ConflictException(
       'An incompatible progress grant already exists',
