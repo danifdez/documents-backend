@@ -132,7 +132,11 @@ function assertInferenceExchangeBase64(encoded: unknown): void {
   if (typeof encoded !== 'string' || encoded.length > 2_796_204)
     rejectInvalidInferenceExchange();
   const decoded = Buffer.from(encoded as string, 'base64');
-  if (decoded.length > 2 * 1024 * 1024 || decoded.toString('base64') !== encoded) rejectInvalidInferenceExchange();
+  if (
+    decoded.length > 2 * 1024 * 1024 ||
+    decoded.toString('base64') !== encoded
+  )
+    rejectInvalidInferenceExchange();
 }
 
 function assertInferenceExchangeResponse(value: InferenceExchangeValue): void {
