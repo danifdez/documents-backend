@@ -76,7 +76,12 @@ export function assertInferenceExchange(
     'schemaVersion', 'executionId', 'stepId', 'operationId', 'attemptId',
     'callIndex', 'startedAt', 'finishedAt', 'durationMs', 'status', 'request', 'response',
   ]);
-  assertInferenceExchangeKeys(value.request, ['method', 'path', 'mediaType', 'bodyBase64']);
+  assertInferenceExchangeKeys(value.request, [
+    'method',
+    'path',
+    'mediaType',
+    'bodyBase64',
+  ]);
   if (value.response !== null)
     assertInferenceExchangeKeys(value.response, [
       'status',
