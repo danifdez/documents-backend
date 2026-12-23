@@ -145,7 +145,8 @@ function assertInferenceExchangeResponse(value: InferenceExchangeValue): void {
       !Number.isInteger(value.response?.status) ||
       value.response.status < 100 ||
       value.response.status > 599
-    ) rejectInvalidInferenceExchange();
+    )
+      rejectInvalidInferenceExchange();
     if (value.response.bodyBase64 !== null)
       assertInferenceExchangeBase64(value.response.bodyBase64);
     else if (
