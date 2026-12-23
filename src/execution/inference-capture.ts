@@ -78,7 +78,11 @@ export function assertInferenceExchange(
   ]);
   assertInferenceExchangeKeys(value.request, ['method', 'path', 'mediaType', 'bodyBase64']);
   if (value.response !== null)
-    assertInferenceExchangeKeys(value.response, ['status', 'bodyBase64', 'omissionReason']);
+    assertInferenceExchangeKeys(value.response, [
+      'status',
+      'bodyBase64',
+      'omissionReason',
+    ]);
   assertInferenceExchangeBase64(value.request.bodyBase64);
   assertInferenceExchangeResponse(value);
   assertInferenceExchangeCompleted(value);
