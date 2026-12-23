@@ -102,7 +102,8 @@ function assertInferenceExchangeEnvelope(
     value.stepId !== step.stepId ||
     value.operationId !== step.operationId ||
     value.attemptId !== attemptId
-  ) rejectInvalidInferenceExchange();
+  )
+    rejectInvalidInferenceExchange();
   if (![
     'started', 'completed', 'http_error', 'transport_error', 'invalid_response', 'response_too_large',
   ].includes(value.status)) rejectInvalidInferenceExchange();
