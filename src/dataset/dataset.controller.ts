@@ -273,16 +273,19 @@ export class DatasetController {
     const filters = this.parseFilters(query);
 
     if (filters.length > 0 || search || sort || relatedTo) {
-      return await this.queryService.queryRecords(id, {
-        filters,
-        search,
-        sort,
-        order: order as 'asc' | 'desc',
-        relatedTo: relatedTo ? Number(relatedTo) : undefined,
-        relationId: relationId ? Number(relationId) : undefined,
-        page: page ? Number(page) : 1,
-        limit: limit ? Number(limit) : 50,
-      });
+      return await this.queryService.queryRecords(
+        id,
+        this.buildRecordQueryOptions({
+          filters,
+          page,
+          limit,
+          search,
+          sort,
+          order,
+          relatedTo,
+          relationId,
+        }),
+      );
     }
 
     return await this.datasetService.findRecords(
@@ -290,6 +293,29 @@ export class DatasetController {
       page ? Number(page) : 1,
       limit ? Number(limit) : 50,
     );
+  }
+
+  private buildRecordQueryOptions(values: {
+    filters: any;
+    page: any;
+    limit: any;
+    search: any;
+    sort: any;
+    order: any;
+    relatedTo: any;
+    relationId: any;
+  }) {
+    const { filters, page, limit, search, sort, order, relatedTo, relationId } = values;
+    return {
+      filters,
+      search,
+      sort,
+      order: order as 'asc' | 'desc',
+      relatedTo: relatedTo ? Number(relatedTo) : undefined,
+      relationId: relationId ? Number(relationId) : undefined,
+      page: page ? Number(page) : 1,
+      limit: limit ? Number(limit) : 50,
+    };
   }
 
   @Post(':id/records')
