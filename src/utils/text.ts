@@ -1,5 +1,16 @@
 import * as cheerio from 'cheerio';
 
+export function resourceText(content: string): string {
+  const $ = cheerio.load(content);
+  const body = $('body');
+  if (!body.children().length) return content;
+  $('script, style, template, noscript').remove();
+  $('br').replaceWith('\n');
+  $('p, div, h1, h2, h3, h4, h5, h6, li, tr, section, article').after('\n');
+  $('td, th').after(' ');
+  return body.text().trim();
+}
+
 /**
  * Extracts text content from HTML tags one by one
  * @param html The HTML content to process

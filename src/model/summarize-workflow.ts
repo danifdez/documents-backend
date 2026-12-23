@@ -1,4 +1,4 @@
-import * as cheerio from 'cheerio';
+import { resourceText } from '../utils/text';
 import { CreateExecutionStepInput } from '../execution/execution-control-plane.types';
 import { ExecutionStepKind } from '../execution/execution-step-kind.enum';
 import { buildMapComposeWorkflow } from '../execution/map-reduce-workflow';
@@ -11,17 +11,6 @@ const SELECTION_MIN_WORDS = 40;
 const RESOURCE_MAX_WORDS = 150;
 const LONG_RESOURCE_MAX_WORDS = 400;
 const SELECTION_MAX_WORDS = 80;
-
-function resourceText(content: string): string {
-  const $ = cheerio.load(content);
-  const body = $('body');
-  if (!body.children().length) return content;
-  $('script, style, template, noscript').remove();
-  $('br').replaceWith('\n');
-  $('p, div, h1, h2, h3, h4, h5, h6, li, tr, section, article').after('\n');
-  $('td, th').after(' ');
-  return body.text().trim();
-}
 
 export function buildSummarizeWorkflowSteps(
   content: string,

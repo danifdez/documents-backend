@@ -9,19 +9,18 @@ import { ExecutionOperationKind } from '../execution/execution-operation-kind.en
 import { ExecutionOperationRecoveryClass } from '../execution/execution-operation-recovery-class.enum';
 import { ExecutionStepKind } from '../execution/execution-step-kind.enum';
 import { chunkTextParts } from '../model/text-chunks';
+import { resourceText } from '../utils/text';
 
 const MAP_WORD_BUDGET = 1_500;
 
 export function buildDatasetExtractionWorkflowSteps(
   input: DatasetExtractRowPayload,
 ): Array<Omit<CreateExecutionStepInput, 'executionId'>> {
-  const chunks = chunkTextParts(
-    [{ text: input.documentText }],
-    MAP_WORD_BUDGET,
-  );
+  const text = resourceText(input.documentText);
+  const chunks = chunkTextParts([{ text }], MAP_WORD_BUDGET);
 
   return buildMapReduceWorkflow({
-    items: chunks.length ? chunks : [input.documentText],
+    items: chunks.length ? chunks : [text],
     emptyInputError: 'Dataset extraction content is empty',
     map: (documentText, chunkIndex) => ({
       work: executionTaskWork('dataset.extract-row-map', {
