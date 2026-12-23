@@ -14,7 +14,9 @@ export class ChangeEmbeddingDimensions1794800000002 implements MigrationInterfac
   private async changeDimensions(queryRunner: QueryRunner, dimensions: 384 | 768): Promise<void> {
     // Vectors from different embedding models are incompatible.
     await queryRunner.query('TRUNCATE TABLE rag_chunks, indexed_file_chunks');
-    await queryRunner.query('UPDATE indexed_files SET embedding_id = NULL WHERE embedding_id IS NOT NULL');
+    await queryRunner.query(
+      'UPDATE indexed_files SET embedding_id = NULL WHERE embedding_id IS NOT NULL',
+    );
     for (const table of ['rag_chunks', 'indexed_file_chunks']) {
       await queryRunner.query(`ALTER TABLE "${table}" ALTER COLUMN "embedding" TYPE vector(${dimensions})`);
     }
