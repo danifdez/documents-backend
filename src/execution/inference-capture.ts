@@ -148,7 +148,10 @@ function assertInferenceExchangeResponse(value: InferenceExchangeValue): void {
     ) rejectInvalidInferenceExchange();
     if (value.response.bodyBase64 !== null)
       assertInferenceExchangeBase64(value.response.bodyBase64);
-    else if (value.status !== 'response_too_large' || value.response.omissionReason !== 'size_limit')
+    else if (
+      value.status !== 'response_too_large' ||
+      value.response.omissionReason !== 'size_limit'
+    )
       rejectInvalidInferenceExchange();
   }
 }
