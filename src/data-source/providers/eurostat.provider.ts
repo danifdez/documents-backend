@@ -114,30 +114,8 @@ export class EurostatProvider implements DataSourceProvider {
     const values = data.value || {};
 
     // Build dimension label maps
-    const dimensionLabels: Map<number, string>[] = dimensionIds.map((dimId) => {
-      const dim = data.dimension[dimId];
-      const category = dim?.category;
-      if (!category?.index || !category?.label) return new Map();
-
-      const indexMap = new Map<number, string>();
-      for (const [code, idx] of Object.entries(category.index)) {
-        const label = category.label[code] || code;
-        indexMap.set(idx as number, label);
-      }
-      return indexMap;
-    });
-
-    const dimensionCodes: Map<number, string>[] = dimensionIds.map((dimId) => {
-      const dim = data.dimension[dimId];
-      const category = dim?.category;
-      if (!category?.index) return new Map();
-
-      const codeMap = new Map<number, string>();
-      for (const [code, idx] of Object.entries(category.index)) {
-        codeMap.set(idx as number, code);
-      }
-      return codeMap;
-    });
+    const dimensionLabels = this.buildDimensionLabelMaps(data, dimensionIds);
+    const dimensionCodes = this.buildDimensionCodeMaps(data, dimensionIds);
 
     // Generate all combinations
     const records: Record<string, any>[] = [];
@@ -147,23 +125,77 @@ export class EurostatProvider implements DataSourceProvider {
       const value = values[flatIndex] ?? values[String(flatIndex)];
       if (value === null || value === undefined) continue;
 
-      const record: Record<string, any> = {};
-      let remaining = flatIndex;
-
-      for (let d = dimensionIds.length - 1; d >= 0; d--) {
-        const dimIndex = remaining % sizes[d];
-        remaining = Math.floor(remaining / sizes[d]);
-
-        const dimName = dimensionIds[d];
-        record[dimName] = dimensionCodes[d]?.get(dimIndex) || String(dimIndex);
-        record[`${dimName}_label`] =
-          dimensionLabels[d]?.get(dimIndex) || record[dimName];
-      }
-
-      record.value = value;
-      records.push(record);
+      records.push(
+        this.buildRecord(
+          flatIndex,
+          value,
+          dimensionIds,
+          sizes,
+          dimensionCodes,
+          dimensionLabels,
+        ),
+      );
     }
 
     return records;
+  }
+
+  private buildDimensionLabelMaps(
+    data: any,
+    dimensionIds: string[],
+  ): Map<number, string>[] {
+    return dimensionIds.map((dimId) => {
+      const category = data.dimension[dimId]?.category;
+      if (!category?.index || !category?.label) return new Map();
+
+      const indexMap = new Map<number, string>();
+      for (const [code, idx] of Object.entries(category.index)) {
+        const label = category.label[code] || code;
+        indexMap.set(idx as number, label);
+      }
+      return indexMap;
+    });
+  }
+
+  private buildDimensionCodeMaps(
+    data: any,
+    dimensionIds: string[],
+  ): Map<number, string>[] {
+    return dimensionIds.map((dimId) => {
+      const category = data.dimension[dimId]?.category;
+      if (!category?.index) return new Map();
+
+      const codeMap = new Map<number, string>();
+      for (const [code, idx] of Object.entries(category.index)) {
+        codeMap.set(idx as number, code);
+      }
+      return codeMap;
+    });
+  }
+
+  private buildRecord(
+    flatIndex: number,
+    value: any,
+    dimensionIds: string[],
+    sizes: number[],
+    dimensionCodes: Map<number, string>[],
+    dimensionLabels: Map<number, string>[],
+  ): Record<string, any> {
+    const record: Record<string, any> = {};
+    let remaining = flatIndex;
+
+    for (let d = dimensionIds.length - 1; d >= 0; d--) {
+      const dimIndex = remaining % sizes[d];
+      remaining = Math.floor(remaining / sizes[d]);
+
+      const dimName = dimensionIds[d];
+      record[dimName] =
+        dimensionCodes[d]?.get(dimIndex) || String(dimIndex);
+      record[`${dimName}_label`] =
+        dimensionLabels[d]?.get(dimIndex) || record[dimName];
+    }
+
+    record.value = value;
+    return record;
   }
 }
