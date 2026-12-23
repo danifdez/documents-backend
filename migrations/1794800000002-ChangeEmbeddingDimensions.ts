@@ -21,7 +21,9 @@ export class ChangeEmbeddingDimensions1794800000002 implements MigrationInterfac
       'UPDATE indexed_files SET embedding_id = NULL WHERE embedding_id IS NOT NULL',
     );
     for (const table of ['rag_chunks', 'indexed_file_chunks']) {
-      await queryRunner.query(`ALTER TABLE "${table}" ALTER COLUMN "embedding" TYPE vector(${dimensions})`);
+      await queryRunner.query(
+        `ALTER TABLE "${table}" ALTER COLUMN "embedding" TYPE vector(${dimensions})`,
+      );
     }
   }
 }
