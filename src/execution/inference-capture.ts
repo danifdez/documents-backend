@@ -126,7 +126,8 @@ function assertInferenceExchangeKeys(object: unknown, allowed: string[]): void {
     typeof object !== 'object' ||
     Array.isArray(object) ||
     Object.keys(object).some((key) => !allowed.includes(key))
-  ) rejectInvalidInferenceExchange();
+  )
+    rejectInvalidInferenceExchange();
 }
 
 function assertInferenceExchangeBase64(encoded: unknown): void {
