@@ -285,35 +285,47 @@ export function createOperationBudgetGrant(
   };
 }
 
+function withRequestedPolicyDefaults(
+  grant: Pick<OperationBudgetGrant, 'requestedPolicy'>,
+): OperationBudgetGrant['requestedPolicy'] {
+  return {
+    ...grant.requestedPolicy,
+    normalInferenceSoftLimit:
+      grant.requestedPolicy.normalInferenceSoftLimit ?? 0,
+    toolCallSoftLimit: grant.requestedPolicy.toolCallSoftLimit ?? 0,
+    exactToolRepeatWarning:
+      grant.requestedPolicy.exactToolRepeatWarning ?? false,
+    exactToolRepeatBlockAfterWarning:
+      grant.requestedPolicy.exactToolRepeatBlockAfterWarning ?? false,
+    exactToolRepeatTerminateAfterBlock:
+      grant.requestedPolicy.exactToolRepeatTerminateAfterBlock ?? false,
+  };
+}
+
+function withEffectivePolicyDefaults(
+  grant: Pick<OperationBudgetGrant, 'effectivePolicy'>,
+): OperationBudgetGrant['effectivePolicy'] {
+  return {
+    ...grant.effectivePolicy,
+    normalInferenceSoftLimit:
+      grant.effectivePolicy.normalInferenceSoftLimit ?? 0,
+    toolCallSoftLimit: grant.effectivePolicy.toolCallSoftLimit ?? 0,
+    exactToolRepeatWarning:
+      grant.effectivePolicy.exactToolRepeatWarning ?? false,
+    exactToolRepeatBlockAfterWarning:
+      grant.effectivePolicy.exactToolRepeatBlockAfterWarning ?? false,
+    exactToolRepeatTerminateAfterBlock:
+      grant.effectivePolicy.exactToolRepeatTerminateAfterBlock ?? false,
+  };
+}
+
 export function withoutGrantUsage(
   grant: OperationBudgetGrant & { usage?: unknown },
 ): OperationBudgetGrant {
   const value = {
     ...grant,
-    requestedPolicy: {
-      ...grant.requestedPolicy,
-      normalInferenceSoftLimit:
-        grant.requestedPolicy.normalInferenceSoftLimit ?? 0,
-      toolCallSoftLimit: grant.requestedPolicy.toolCallSoftLimit ?? 0,
-      exactToolRepeatWarning:
-        grant.requestedPolicy.exactToolRepeatWarning ?? false,
-      exactToolRepeatBlockAfterWarning:
-        grant.requestedPolicy.exactToolRepeatBlockAfterWarning ?? false,
-      exactToolRepeatTerminateAfterBlock:
-        grant.requestedPolicy.exactToolRepeatTerminateAfterBlock ?? false,
-    },
-    effectivePolicy: {
-      ...grant.effectivePolicy,
-      normalInferenceSoftLimit:
-        grant.effectivePolicy.normalInferenceSoftLimit ?? 0,
-      toolCallSoftLimit: grant.effectivePolicy.toolCallSoftLimit ?? 0,
-      exactToolRepeatWarning:
-        grant.effectivePolicy.exactToolRepeatWarning ?? false,
-      exactToolRepeatBlockAfterWarning:
-        grant.effectivePolicy.exactToolRepeatBlockAfterWarning ?? false,
-      exactToolRepeatTerminateAfterBlock:
-        grant.effectivePolicy.exactToolRepeatTerminateAfterBlock ?? false,
-    },
+    requestedPolicy: withRequestedPolicyDefaults(grant),
+    effectivePolicy: withEffectivePolicyDefaults(grant),
   };
   delete value.usage;
   return value;
