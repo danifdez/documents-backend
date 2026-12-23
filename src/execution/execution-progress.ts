@@ -284,31 +284,61 @@ export function exactToolRepeatGuardSnapshot(
   return snapshot;
 }
 
+function applyBudgetGrantEvent(
+  ledger: ProgressLedger,
+  grant: OperationBudgetGrant | undefined,
+): void {
+  if (!grant?.grantId) return;
+  const budget = ensureBudget(ledger);
+  budget.grants[grant.grantId] ??= {
+    ...structuredClone(grant),
+    usage: {
+      normal: budgetUsage(
+        grant.effectivePolicy.normal,
+        grant.effectivePolicy.normalInferenceSoftLimit,
+        true,
+      ),
+      repair: budgetUsage(grant.effectivePolicy.repair),
+      closing: budgetUsage(grant.effectivePolicy.closing),
+      tool: budgetUsage(
+        grant.effectivePolicy.toolCalls ?? 0,
+        grant.effectivePolicy.toolCallSoftLimit,
+      ),
+    },
+  };
+}
+
+function applyBudgetReservationEvent(
+  ledger: ProgressLedger,
+  reservation: OperationBudgetReservation | undefined,
+): void {
+  if (!reservation?.operationId) return;
+  const budget = ensureBudget(ledger);
+  if (budget.reservations[reservation.operationId]) return;
+  const normalized = structuredClone(reservation);
+  normalized.operationKind ??= 'inference';
+  budget.reservations[reservation.operationId] = normalized;
+  if (reservation.status !== 'reserved') return;
+  const usage =
+    budget.grants[reservation.grantId]?.usage[reservation.bucket];
+  if (!usage) return;
+  usage.reserved += 1;
+  usage.available = Math.max(
+    0,
+    usage.granted - usage.reserved - usage.consumed,
+  );
+}
+
 function applyBudgetEvent(
   ledger: ProgressLedger,
   event: ProgressEvent,
 ): boolean {
   if (event.eventType !== 'progress.reported') return false;
   if (event.payload.kind === 'budget_grant') {
-    const grant = event.payload.grant as OperationBudgetGrant | undefined;
-    if (!grant?.grantId) return true;
-    const budget = ensureBudget(ledger);
-    budget.grants[grant.grantId] ??= {
-      ...structuredClone(grant),
-      usage: {
-        normal: budgetUsage(
-          grant.effectivePolicy.normal,
-          grant.effectivePolicy.normalInferenceSoftLimit,
-          true,
-        ),
-        repair: budgetUsage(grant.effectivePolicy.repair),
-        closing: budgetUsage(grant.effectivePolicy.closing),
-        tool: budgetUsage(
-          grant.effectivePolicy.toolCalls ?? 0,
-          grant.effectivePolicy.toolCallSoftLimit,
-        ),
-      },
-    };
+    applyBudgetGrantEvent(
+      ledger,
+      event.payload.grant as OperationBudgetGrant | undefined,
+    );
     return true;
   }
   if (event.payload.kind === 'budget_soft_limit_reached') {
@@ -326,24 +356,10 @@ function applyBudgetEvent(
     return true;
   }
   if (event.payload.kind !== 'budget_reservation') return false;
-  const reservation = event.payload.reservation as
-    OperationBudgetReservation | undefined;
-  if (!reservation?.operationId) return true;
-  const budget = ensureBudget(ledger);
-  if (budget.reservations[reservation.operationId]) return true;
-  const normalized = structuredClone(reservation);
-  normalized.operationKind ??= 'inference';
-  budget.reservations[reservation.operationId] = normalized;
-  if (reservation.status === 'reserved') {
-    const usage = budget.grants[reservation.grantId]?.usage[reservation.bucket];
-    if (usage) {
-      usage.reserved += 1;
-      usage.available = Math.max(
-        0,
-        usage.granted - usage.reserved - usage.consumed,
-      );
-    }
-  }
+  applyBudgetReservationEvent(
+    ledger,
+    event.payload.reservation as OperationBudgetReservation | undefined,
+  );
   return true;
 }
 
