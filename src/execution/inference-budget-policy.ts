@@ -203,49 +203,33 @@ export function assertGrantScope(
   }
 }
 
-export function resolveEffectivePolicy(
+function resolveBoundedSoftLimit(
+  effectiveLimit: number,
+  readRequestedSoftLimit: () => number,
+  readAllowedSoftLimit: () => number,
+): number {
+  if (
+    effectiveLimit <= 1 ||
+    readRequestedSoftLimit() === 0 ||
+    readAllowedSoftLimit() === 0
+  ) {
+    return 0;
+  }
+  return Math.max(
+    1,
+    Math.min(
+      readRequestedSoftLimit(),
+      readAllowedSoftLimit(),
+      effectiveLimit - 1,
+    ),
+  );
+}
+
+function resolveRepeatProtectionPolicy(
   requested: ProgressGrantRequest['requestedPolicy'],
   limits: OperationBudgetLimits,
-): ProgressGrantRequest['requestedPolicy'] {
-  const normal = Math.min(requested.normal, limits.normal);
-  const normalInferenceSoftLimit =
-    normal <= 1 ||
-    requested.normalInferenceSoftLimit === 0 ||
-    limits.normalInferenceSoftLimit === 0
-      ? 0
-      : Math.max(
-          1,
-          Math.min(
-            requested.normalInferenceSoftLimit,
-            limits.normalInferenceSoftLimit,
-            normal - 1,
-          ),
-        );
-  const toolCalls = Math.min(requested.toolCalls, limits.toolCalls);
-  const toolCallSoftLimit =
-    toolCalls <= 1 ||
-    requested.toolCallSoftLimit === 0 ||
-    limits.toolCallSoftLimit === 0
-      ? 0
-      : Math.max(
-          1,
-          Math.min(
-            requested.toolCallSoftLimit,
-            limits.toolCallSoftLimit,
-            toolCalls - 1,
-          ),
-        );
+) {
   return {
-    normal,
-    normalInferenceSoftLimit,
-    repair: Math.min(requested.repair, limits.repair),
-    closing: Math.min(requested.closing, limits.closing),
-    maxTokensPerInference: Math.min(
-      requested.maxTokensPerInference,
-      limits.maxTokensPerInference,
-    ),
-    toolCalls,
-    toolCallSoftLimit,
     exactToolRepeatWarning:
       requested.exactToolRepeatWarning === true &&
       limits.exactToolRepeatWarning,
@@ -261,6 +245,37 @@ export function resolveEffectivePolicy(
       limits.exactToolRepeatWarning &&
       limits.exactToolRepeatBlockAfterWarning &&
       limits.exactToolRepeatTerminateAfterBlock,
+  };
+}
+
+export function resolveEffectivePolicy(
+  requested: ProgressGrantRequest['requestedPolicy'],
+  limits: OperationBudgetLimits,
+): ProgressGrantRequest['requestedPolicy'] {
+  const normal = Math.min(requested.normal, limits.normal);
+  const normalInferenceSoftLimit = resolveBoundedSoftLimit(
+    normal,
+    () => requested.normalInferenceSoftLimit,
+    () => limits.normalInferenceSoftLimit,
+  );
+  const toolCalls = Math.min(requested.toolCalls, limits.toolCalls);
+  const toolCallSoftLimit = resolveBoundedSoftLimit(
+    toolCalls,
+    () => requested.toolCallSoftLimit,
+    () => limits.toolCallSoftLimit,
+  );
+  return {
+    normal,
+    normalInferenceSoftLimit,
+    repair: Math.min(requested.repair, limits.repair),
+    closing: Math.min(requested.closing, limits.closing),
+    maxTokensPerInference: Math.min(
+      requested.maxTokensPerInference,
+      limits.maxTokensPerInference,
+    ),
+    toolCalls,
+    toolCallSoftLimit,
+    ...resolveRepeatProtectionPolicy(requested, limits),
   };
 }
 
