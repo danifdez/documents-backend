@@ -78,31 +78,46 @@ export class ExecutionTelemetrySubscriber implements ExecutionEventSubscriber {
         stepWork: step?.work,
       });
       if (!metadata) return;
-      if (
-        typeof execution.taskType === 'string' &&
-        /^[a-z][a-z0-9._-]{0,79}$/.test(execution.taskType)
-      ) {
-        metadata.attributes['execution.task.type'] = execution.taskType;
-      }
-      if (
-        typeof execution.parentExecutionId === 'string' &&
-        EXECUTION_UUID_PATTERN.test(execution.parentExecutionId)
-      )
-        metadata.attributes['execution.parentExecutionId'] =
-          execution.parentExecutionId;
+      this.applyExecutionAttributes(metadata, execution);
       const snapshot: ExecutionEventSnapshot = {
         metadata,
         traceContext: safeTraceContext(execution.traceContext),
       };
-      if (event.queryRunner.isTransactionActive) {
-        const frames: Frames = (event.queryRunner.data[framesKey] ??= [[]]);
-        if (!frames.length) frames.push([]);
-        frames.at(-1).push(snapshot);
-      } else {
-        this.publish([snapshot]);
-      }
+      this.enqueueSnapshot(event, snapshot);
     } catch {
       /* telemetry is best effort; the canonical event remains in PostgreSQL */
+    }
+  }
+
+  private applyExecutionAttributes(
+    metadata: NonNullable<ReturnType<typeof executionEventMetadata>>,
+    execution: ExecutionEntity,
+  ): void {
+    if (
+      typeof execution.taskType === 'string' &&
+      /^[a-z][a-z0-9._-]{0,79}$/.test(execution.taskType)
+    ) {
+      metadata.attributes['execution.task.type'] = execution.taskType;
+    }
+    if (
+      typeof execution.parentExecutionId === 'string' &&
+      EXECUTION_UUID_PATTERN.test(execution.parentExecutionId)
+    ) {
+      metadata.attributes['execution.parentExecutionId'] =
+        execution.parentExecutionId;
+    }
+  }
+
+  private enqueueSnapshot(
+    event: InsertEvent<ExecutionEventEntity>,
+    snapshot: ExecutionEventSnapshot,
+  ): void {
+    if (event.queryRunner.isTransactionActive) {
+      const frames: Frames = (event.queryRunner.data[framesKey] ??= [[]]);
+      if (!frames.length) frames.push([]);
+      frames.at(-1).push(snapshot);
+    } else {
+      this.publish([snapshot]);
     }
   }
 
