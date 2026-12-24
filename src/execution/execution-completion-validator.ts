@@ -185,15 +185,13 @@ export class ExecutionCompletionValidator {
       if (
         !finish ||
         !start ||
-        finishPayload?.['operationKind'] !== 'tool_call' ||
-        finishPayload?.['status'] !== 'succeeded' ||
-        finishPayload?.['resultSummaryKind'] !== 'leaf_tool' ||
-        finishPayload?.['resultSummary'] !== item.summary ||
-        startPayload?.['name'] !== item.name ||
-        startPayload?.['loopKind'] !== 'top_level' ||
-        startPayload?.['loopId'] !== partial.loopId ||
-        startPayload?.['budgetGrantId'] !== partial.grantId ||
-        startEnvelope?.['toolCallId'] !== item.toolCallId
+        !this.completedOperationMatches(
+          item,
+          partial,
+          finishPayload,
+          startPayload,
+          startEnvelope,
+        )
       ) {
         throw new BadRequestException(
           `Invalid deterministic partial operation ${item.operationId}`,
@@ -207,6 +205,26 @@ export class ExecutionCompletionValidator {
       }
       previousSequence = sequence;
     }
+  }
+
+  private completedOperationMatches(
+    item: DeterministicPartialResult['completedOperations'][number],
+    partial: DeterministicPartialResult,
+    finishPayload: Record<string, any> | undefined,
+    startPayload: Record<string, any> | undefined,
+    startEnvelope: Record<string, any> | undefined,
+  ): boolean {
+    return !(
+      finishPayload?.['operationKind'] !== 'tool_call' ||
+      finishPayload?.['status'] !== 'succeeded' ||
+      finishPayload?.['resultSummaryKind'] !== 'leaf_tool' ||
+      finishPayload?.['resultSummary'] !== item.summary ||
+      startPayload?.['name'] !== item.name ||
+      startPayload?.['loopKind'] !== 'top_level' ||
+      startPayload?.['loopId'] !== partial.loopId ||
+      startPayload?.['budgetGrantId'] !== partial.grantId ||
+      startEnvelope?.['toolCallId'] !== item.toolCallId
+    );
   }
 
   private assertLoopOperationsSettled(
