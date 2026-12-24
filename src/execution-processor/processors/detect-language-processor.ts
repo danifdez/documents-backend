@@ -27,8 +27,7 @@ export class DetectLanguageProcessor implements ExecutionProcessor {
     return taskType === this.TASK_TYPE;
   }
 
-  async process(execution: ExecutionEntity): Promise<any> {
-    const resourceId = Number(execution.payload['resourceId']) as number;
+  private resolveDetectedLanguage(execution: ExecutionEntity): string | null {
     const result = execution.result as {
       results?: Array<{ language?: unknown }>;
     } | null;
@@ -47,6 +46,27 @@ export class DetectLanguageProcessor implements ExecutionProcessor {
       detectedLanguage === 'unknown' ||
       detectedLanguage !== results[1].language
     ) {
+      return null;
+    }
+    return detectedLanguage;
+  }
+
+  private mapEffectFailure(
+    error: unknown,
+  ): { success: false; reason: string } {
+    if (error instanceof DetectLanguageResourceNotFoundError) {
+      return { success: false, reason: 'not_found' };
+    }
+    if (error instanceof DetectLanguageResourceChangedError) {
+      return { success: false, reason: 'stale' };
+    }
+    throw error;
+  }
+
+  async process(execution: ExecutionEntity): Promise<any> {
+    const resourceId = Number(execution.payload['resourceId']) as number;
+    const detectedLanguage = this.resolveDetectedLanguage(execution);
+    if (detectedLanguage === null) {
       return { success: false, reason: 'inconclusive' };
     }
     const resource = await this.resourceService.findOne(resourceId);
@@ -102,13 +122,7 @@ export class DetectLanguageProcessor implements ExecutionProcessor {
         },
       );
     } catch (error) {
-      if (error instanceof DetectLanguageResourceNotFoundError) {
-        return { success: false, reason: 'not_found' };
-      }
-      if (error instanceof DetectLanguageResourceChangedError) {
-        return { success: false, reason: 'stale' };
-      }
-      throw error;
+      return this.mapEffectFailure(error);
     }
 
     if (!content) return { success: true, resourceId, detectedLanguage };
