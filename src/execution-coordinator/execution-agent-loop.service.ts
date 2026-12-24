@@ -477,25 +477,9 @@ export class ExecutionAgentLoopService implements ExecutionNextStepSelector {
     let confirmationPending = false;
     let continuation: AgentLoopContinuation = { kind: 'normal' };
     await forEachSequential(calls.entries(), async ([index, call]) => {
-      try {
-        const prepared = await this.toolPlans.prepare({
-          schemaVersion: 'tool-invocation/1',
-          toolCallId: call.toolCallId,
-          name: call.name,
-          arguments: call.arguments,
-          requester: {
-            kind: 'model',
-            operationId: step.operationId,
-            attemptId: step.currentAttemptId,
-          },
-          executionContext: {
-            executionId: execution.executionId,
-            ...(execution.turnId ? { turnId: execution.turnId } : {}),
-            causedByEventId: finish.eventId,
-            phase: 'agent_loop',
-            dataClassification: 'workspace',
-          },
-        });
+      const materializePreparedCall = async (
+        prepared: { plan: ExecutionToolPlanEntity },
+      ): Promise<void> => {
         const disposition = await this.toolPlans.getMaterializationDisposition(
           call.toolCallId,
         );
@@ -563,6 +547,27 @@ export class ExecutionAgentLoopService implements ExecutionNextStepSelector {
           plan: prepared.plan,
           reservationId: decision.reservation.reservationId,
         });
+      };
+      try {
+        const prepared = await this.toolPlans.prepare({
+          schemaVersion: 'tool-invocation/1',
+          toolCallId: call.toolCallId,
+          name: call.name,
+          arguments: call.arguments,
+          requester: {
+            kind: 'model',
+            operationId: step.operationId,
+            attemptId: step.currentAttemptId,
+          },
+          executionContext: {
+            executionId: execution.executionId,
+            ...(execution.turnId ? { turnId: execution.turnId } : {}),
+            causedByEventId: finish.eventId,
+            phase: 'agent_loop',
+            dataClassification: 'workspace',
+          },
+        });
+        await materializePreparedCall(prepared);
       } catch (error) {
         const message = error instanceof Error ? error.message : String(error);
         this.logger.error(
