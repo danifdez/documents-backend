@@ -63,7 +63,8 @@ export function assertInferenceExchange(
   step: ExecutionStepEntity,
   attemptId: string,
 ): void {
-  if (!inferenceCaptureAuthorized(execution, step)) rejectInvalidInferenceExchange();
+  if (!inferenceCaptureAuthorized(execution, step))
+    rejectInvalidInferenceExchange();
   let value: InferenceExchangeValue;
   try {
     value = JSON.parse(body.toString('utf8'));
