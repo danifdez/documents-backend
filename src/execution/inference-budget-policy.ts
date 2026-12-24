@@ -367,21 +367,24 @@ export function assertReservationMatches(
   reservation: OperationBudgetReservation,
   request: OperationBudgetReservationRequest,
 ): void {
-  if (
-    reservation.grantId !== request.grantId ||
-    reservation.operationId !== request.operationId ||
-    reservation.operationKind !== request.operationKind ||
-    reservation.bucket !== request.bucket ||
-    reservation.toolCallId !== request.toolCallId ||
-    reservation.phase !== request.phase ||
-    reservation.round !== request.round ||
-    reservation.name !== request.name ||
-    reservation.operationFingerprint !== request.operationFingerprint ||
-    reservation.operationFingerprintVersion !==
-      request.operationFingerprintVersion ||
-    reservation.toolBatchSize !== request.toolBatchSize ||
-    reservation.toolBatchIndex !== request.toolBatchIndex
-  ) {
+  const coreMatches = () =>
+    reservation.grantId === request.grantId &&
+    reservation.operationId === request.operationId &&
+    reservation.operationKind === request.operationKind &&
+    reservation.bucket === request.bucket &&
+    reservation.toolCallId === request.toolCallId &&
+    reservation.phase === request.phase;
+
+  const metadataMatches = () =>
+    reservation.round === request.round &&
+    reservation.name === request.name &&
+    reservation.operationFingerprint === request.operationFingerprint &&
+    reservation.operationFingerprintVersion ===
+      request.operationFingerprintVersion &&
+    reservation.toolBatchSize === request.toolBatchSize &&
+    reservation.toolBatchIndex === request.toolBatchIndex;
+
+  if (!coreMatches() || !metadataMatches()) {
     throw new ConflictException(
       'operationId already belongs to another budget reservation',
     );
