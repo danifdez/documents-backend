@@ -305,7 +305,8 @@ export class DatasetController {
     relatedTo: any;
     relationId: any;
   }) {
-    const { filters, page, limit, search, sort, order, relatedTo, relationId } = values;
+    const { filters, page, limit, search, sort, order, relatedTo, relationId } =
+      values;
     return {
       filters,
       search,
