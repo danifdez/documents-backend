@@ -71,7 +71,8 @@ describe('dataset extraction workflow', () => {
   it('sends visible text with separate document lines to the extraction worker', () => {
     const steps = buildDatasetExtractionWorkflowSteps({
       ...input,
-      documentText: '<p>Example &amp; Co.</p><p>First line</p><p>Second line</p>',
+      documentText:
+        '<p>Example &amp; Co.</p><p>First line</p><p>Second line</p>',
     });
 
     expect(steps[0].work.payload).toEqual(
