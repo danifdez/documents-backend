@@ -1381,24 +1381,25 @@ export class ExecutionAttemptService {
     if (refs.length > 100) {
       throw new BadRequestException('too_many_result_artifacts');
     }
+    const hasInvalidRef = (ref: Record<string, unknown>): boolean =>
+      typeof ref.role !== 'string' ||
+      !ref.role.trim() ||
+      typeof ref.artifactId !== 'string' ||
+      !UUID_PATTERN.test(ref.artifactId) ||
+      (ref.revision !== undefined &&
+        (!Number.isInteger(ref.revision) || Number(ref.revision) < 1));
+
     const normalized = refs.map((value) => {
       if (!value || typeof value !== 'object') {
         throw new BadRequestException('invalid_result_artifact_ref');
       }
       const ref = value as Record<string, unknown>;
-      if (
-        typeof ref.role !== 'string' ||
-        !ref.role.trim() ||
-        typeof ref.artifactId !== 'string' ||
-        !UUID_PATTERN.test(ref.artifactId) ||
-        (ref.revision !== undefined &&
-          (!Number.isInteger(ref.revision) || Number(ref.revision) < 1))
-      ) {
+      if (hasInvalidRef(ref)) {
         throw new BadRequestException('invalid_result_artifact_ref');
       }
       return {
-        role: ref.role.trim(),
-        artifactId: ref.artifactId,
+        role: (ref.role as string).trim(),
+        artifactId: ref.artifactId as string,
         ...(ref.revision === undefined
           ? {}
           : { revision: Number(ref.revision) }),
