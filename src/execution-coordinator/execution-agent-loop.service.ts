@@ -272,6 +272,14 @@ export class ExecutionAgentLoopService implements ExecutionNextStepSelector {
     });
   }
 
+  private inferenceBudgetBucket(
+    purpose: AgentInferenceCoordination['purpose'],
+  ): 'normal' | 'repair' | 'closing' {
+    if (purpose === 'repair') return 'repair';
+    if (purpose === 'closing') return 'closing';
+    return 'normal';
+  }
+
   private async prepareInference(stepId: string): Promise<boolean> {
     const step = await this.dataSource
       .getRepository(ExecutionStepEntity)
@@ -306,14 +314,7 @@ export class ExecutionAgentLoopService implements ExecutionNextStepSelector {
     const round =
       existingReservation?.round ?? this.nextInferenceRound(refreshed);
     const coordination = this.inferenceCoordination(step);
-    let bucket: 'normal' | 'repair' | 'closing';
-    if (coordination.purpose === 'repair') {
-      bucket = 'repair';
-    } else if (coordination.purpose === 'closing') {
-      bucket = 'closing';
-    } else {
-      bucket = 'normal';
-    }
+    const bucket = this.inferenceBudgetBucket(coordination.purpose);
     const decision = await this.progress.reserveOperationBudget(
       root.executionId,
       {
