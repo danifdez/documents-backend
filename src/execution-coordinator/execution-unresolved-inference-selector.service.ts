@@ -54,35 +54,24 @@ export class ExecutionUnresolvedInferenceSelectorService implements ExecutionNex
         where: { stepId },
         lock: { mode: 'pessimistic_write' },
       });
-      if (
-        step?.status !== ExecutionStepStatus.COMPLETED ||
-        step.stepKind !== ExecutionStepKind.INFERENCE ||
-        step.continuationProcessedAt
-      ) {
+      if (!step || !this.isContinuationCandidate(step)) {
         return false;
       }
       const outcome = (step.result as Record<string, unknown> | null)
         ?.outcome as Record<string, unknown> | undefined;
-      if (outcome?.kind !== 'invalid' && outcome?.kind !== 'tool_requests') {
+      const kind = this.unsupportedOutcomeKind(outcome);
+      if (kind === null) {
         return false;
       }
       const execution = await manager.getRepository(ExecutionEntity).findOne({
         where: { executionId: step.executionId },
         lock: { mode: 'pessimistic_write' },
       });
-      if (
-        !execution ||
-        ![ExecutionStatus.QUEUED, ExecutionStatus.RUNNING].includes(
-          execution.status,
-        ) ||
-        execution.phase !== COORDINATION_PENDING_PHASE ||
-        isAgentLoopTaskType(execution.taskType) ||
-        execution.cancellationRequestedAt
-      ) {
+      if (!this.isCoordinationPending(execution)) {
         return false;
       }
 
-      const invalid = outcome.kind === 'invalid';
+      const invalid = kind === 'invalid';
       step.continuationProcessedAt = new Date();
       await manager.getRepository(ExecutionStepEntity).save(step);
       execution.result = null;
@@ -94,7 +83,7 @@ export class ExecutionUnresolvedInferenceSelectorService implements ExecutionNex
           ? `Inference output for ${execution.taskType} did not satisfy its contract`
           : `Inference task ${execution.taskType} cannot request tools ` +
             'without a registered continuation selector',
-        ...(invalid && typeof outcome.reason === 'string'
+        ...(invalid && outcome && typeof outcome.reason === 'string'
           ? { reason: outcome.reason }
           : {}),
       };
@@ -102,5 +91,34 @@ export class ExecutionUnresolvedInferenceSelectorService implements ExecutionNex
       await manager.getRepository(ExecutionEntity).save(execution);
       return true;
     });
+  }
+
+  private isContinuationCandidate(step: ExecutionStepEntity): boolean {
+    return (
+      step.status === ExecutionStepStatus.COMPLETED &&
+      step.stepKind === ExecutionStepKind.INFERENCE &&
+      !step.continuationProcessedAt
+    );
+  }
+
+  private unsupportedOutcomeKind(
+    outcome: Record<string, unknown> | undefined,
+  ): 'invalid' | 'tool_requests' | null {
+    const kind = outcome?.kind;
+    return kind === 'invalid' || kind === 'tool_requests' ? kind : null;
+  }
+
+  private isCoordinationPending(
+    execution: ExecutionEntity | null,
+  ): execution is ExecutionEntity {
+    return (
+      !!execution &&
+      [ExecutionStatus.QUEUED, ExecutionStatus.RUNNING].includes(
+        execution.status,
+      ) &&
+      execution.phase === COORDINATION_PENDING_PHASE &&
+      !isAgentLoopTaskType(execution.taskType) &&
+      !execution.cancellationRequestedAt
+    );
   }
 }
