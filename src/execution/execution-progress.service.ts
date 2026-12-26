@@ -258,6 +258,43 @@ export class ExecutionProgressService {
         return 'Immediate exact tool repeat detected';
     }
   }
+  private ensureExecutionReady(
+    execution: ExecutionEntity | null,
+    request: OperationBudgetReservationRequest,
+  ): ExecutionEntity {
+    if (!execution) throw new NotFoundException('Execution not found');
+    if (execution.cancellationRequestedAt) {
+      throw new ConflictException('execution_cancellation_requested');
+    }
+    assertReservationScope(execution, request);
+    return execution;
+  }
+
+  private resolveGrant(
+    ledger: ProgressLedger,
+    request: OperationBudgetReservationRequest,
+  ) {
+    const grant = ledger.operationBudget?.grants[request.grantId];
+    if (grant?.loopId !== request.loopId) {
+      throw new BadRequestException('Unknown operation budget grant');
+    }
+    if (
+      request.operationKind === 'tool_call' &&
+      grant.effectivePolicy.exactToolRepeatTerminateAfterBlock === true &&
+      (request.toolBatchSize === undefined ||
+        request.toolBatchIndex === undefined)
+    ) {
+      throw new BadRequestException(
+        'Tool batch identity is required by the active loop guard policy',
+      );
+    }
+    assertBucketMatchesOperation(
+      request.operationKind,
+      request.bucket,
+      request.phase,
+    );
+    return grant;
+  }
 
   async reserveOperationBudget(
     rootExecutionId: string,
@@ -275,15 +312,13 @@ export class ExecutionProgressService {
     return await this.dataSource.transaction(async (manager) => {
       const executionRepo = manager.getRepository(ExecutionEntity);
       const eventRepo = manager.getRepository(ExecutionEventEntity);
-      const execution = await executionRepo.findOne({
-        where: { executionId: rootExecutionId, rootExecutionId },
-        lock: { mode: 'pessimistic_write' },
-      });
-      if (!execution) throw new NotFoundException('Execution not found');
-      if (execution.cancellationRequestedAt) {
-        throw new ConflictException('execution_cancellation_requested');
-      }
-      assertReservationScope(execution, request);
+      const execution = this.ensureExecutionReady(
+        await executionRepo.findOne({
+          where: { executionId: rootExecutionId, rootExecutionId },
+          lock: { mode: 'pessimistic_write' },
+        }),
+        request,
+      );
 
       const rows = await eventRepo.find({
         where: { rootExecutionId },
@@ -301,25 +336,7 @@ export class ExecutionProgressService {
           request,
           existing,
         );
-      const grant = progress.ledger.operationBudget?.grants[request.grantId];
-      if (grant?.loopId !== request.loopId) {
-        throw new BadRequestException('Unknown operation budget grant');
-      }
-      if (
-        request.operationKind === 'tool_call' &&
-        grant.effectivePolicy.exactToolRepeatTerminateAfterBlock === true &&
-        (request.toolBatchSize === undefined ||
-          request.toolBatchIndex === undefined)
-      ) {
-        throw new BadRequestException(
-          'Tool batch identity is required by the active loop guard policy',
-        );
-      }
-      assertBucketMatchesOperation(
-        request.operationKind,
-        request.bucket,
-        request.phase,
-      );
+      const grant = this.resolveGrant(progress.ledger, request);
       const usage = grant.usage[request.bucket];
       const {
         granted,
