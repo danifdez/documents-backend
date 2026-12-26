@@ -116,6 +116,23 @@ export function validateReservationRequest(
   rootExecutionId: string,
   request: OperationBudgetReservationRequest,
 ): void {
+  assertReservationIdentifiers(rootExecutionId, request);
+  assertReservationShape(request);
+  assertToolCallId(request);
+  assertInferenceExcludesToolIdentity(request);
+  const hasFingerprint = request.operationFingerprint !== undefined;
+  const hasFingerprintVersion =
+    request.operationFingerprintVersion !== undefined;
+  const hasBatchSize = request.toolBatchSize !== undefined;
+  const hasBatchIndex = request.toolBatchIndex !== undefined;
+  assertFingerprintIdentity(request, hasFingerprint, hasFingerprintVersion);
+  assertToolBatchIdentity(request, hasBatchSize, hasBatchIndex);
+}
+
+function assertReservationIdentifiers(
+  rootExecutionId: string,
+  request: OperationBudgetReservationRequest,
+): void {
   for (const [name, value] of Object.entries({
     rootExecutionId,
     executionId: request?.executionId,
@@ -127,6 +144,11 @@ export function validateReservationRequest(
       throw new BadRequestException(`${name} must be a UUID`);
     }
   }
+}
+
+function assertReservationShape(
+  request: OperationBudgetReservationRequest,
+): void {
   if (
     !['inference', 'tool_call'].includes(request?.operationKind) ||
     !['normal', 'repair', 'closing', 'tool'].includes(request?.bucket) ||
@@ -137,12 +159,22 @@ export function validateReservationRequest(
   ) {
     throw new BadRequestException('Invalid operation budget reservation');
   }
+}
+
+function assertToolCallId(
+  request: OperationBudgetReservationRequest,
+): void {
   if (
     request.operationKind === 'tool_call' &&
     !EXECUTION_UUID_PATTERN.test(String(request.toolCallId ?? ''))
   ) {
     throw new BadRequestException('toolCallId must be a UUID');
   }
+}
+
+function assertInferenceExcludesToolIdentity(
+  request: OperationBudgetReservationRequest,
+): void {
   if (
     request.operationKind === 'inference' &&
     (request.toolCallId !== undefined ||
@@ -155,11 +187,13 @@ export function validateReservationRequest(
       'Tool identity is only valid for tool budget reservations',
     );
   }
-  const hasFingerprint = request.operationFingerprint !== undefined;
-  const hasFingerprintVersion =
-    request.operationFingerprintVersion !== undefined;
-  const hasBatchSize = request.toolBatchSize !== undefined;
-  const hasBatchIndex = request.toolBatchIndex !== undefined;
+}
+
+function assertFingerprintIdentity(
+  request: OperationBudgetReservationRequest,
+  hasFingerprint: boolean,
+  hasFingerprintVersion: boolean,
+): void {
   if (
     hasFingerprint !== hasFingerprintVersion ||
     (hasFingerprint &&
@@ -168,6 +202,13 @@ export function validateReservationRequest(
   ) {
     throw new BadRequestException('Invalid tool operation fingerprint');
   }
+}
+
+function assertToolBatchIdentity(
+  request: OperationBudgetReservationRequest,
+  hasBatchSize: boolean,
+  hasBatchIndex: boolean,
+): void {
   if (
     hasBatchSize !== hasBatchIndex ||
     (hasBatchSize &&
