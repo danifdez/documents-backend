@@ -13,7 +13,21 @@ export class DocService {
   ) {}
 
   async findOne(id: number): Promise<DocEntity | null> {
-    return await this.repository.findOneBy({ id });
+    return await this.repository.findOne({
+      where: { id },
+      relations: { project: true, thread: true },
+      select: {
+        id: true,
+        name: true,
+        content: true,
+        citationFormat: true,
+        status: true,
+        createdAt: true,
+        updatedAt: true,
+        project: { id: true, name: true },
+        thread: { id: true, name: true },
+      },
+    });
   }
 
   async findOneWithProject(id: number): Promise<DocEntity | null> {
@@ -52,6 +66,8 @@ export class DocService {
     // exclude docs that are workspaces for resources
     return await this.repository
       .createQueryBuilder('d')
+      .leftJoin('d.thread', 'thread')
+      .addSelect(['thread.id', 'thread.name'])
       .where('d.projectId = :projectId', { projectId })
       .andWhere('d."resourceId" IS NULL')
       .andWhere('d.status <> :workspaceStatus', {

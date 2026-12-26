@@ -224,6 +224,67 @@ export class AgeGraphService {
     );
   }
 
+  // Keep the relational records and AGE on the same connection and transaction.
+  async retireEntity(
+    manager: EntityManager,
+    sourceId: number,
+    target?: RelationshipEntityInput,
+  ): Promise<void> {
+    await manager.query("LOAD 'age'");
+    await manager.query('SET LOCAL search_path = ag_catalog, "$user", public');
+    const params = { source: sourceId, target: target?.id ?? sourceId };
+    if (target) {
+      const rows = await this.cypher(
+        manager,
+        'MATCH (s:Entity)-[r:REL]->(o:Entity) ' +
+          'WHERE s.entity_id = $source OR o.entity_id = $source ' +
+          'OR s.entity_id = $target OR o.entity_id = $target ' +
+          'RETURN s.entity_id, o.entity_id, r.predicate, r.resource_id, ' +
+          'r.project_id, r.confidence, r.context',
+        params,
+        'subject_id agtype, object_id agtype, predicate agtype, resource_id agtype, ' +
+          'project_id agtype, confidence agtype, context agtype',
+      );
+      const edges = rows.map((row) => ({
+        subject_id: Number(this.ageValue(row.subject_id)),
+        object_id: Number(this.ageValue(row.object_id)),
+        predicate: this.ageText(row.predicate),
+        resource_id: Number(this.ageValue(row.resource_id)),
+        project_id:
+          this.ageValue(row.project_id) == null
+            ? null
+            : Number(this.ageValue(row.project_id)),
+        confidence: Number(this.ageValue(row.confidence)),
+        context: this.ageText(row.context),
+      }));
+      const key = (edge: (typeof edges)[number]) =>
+        JSON.stringify([
+          edge.subject_id,
+          edge.object_id,
+          edge.predicate,
+          edge.resource_id,
+        ]);
+      const retained = new Set(edges.map(key));
+      const moved = edges.filter(
+        (e) => e.subject_id === sourceId || e.object_id === sourceId,
+      );
+      if (moved.length) await this.upsertEntity(manager, target);
+      for (const edge of moved) {
+        if (edge.subject_id === sourceId) edge.subject_id = target.id;
+        if (edge.object_id === sourceId) edge.object_id = target.id;
+        if (edge.subject_id === edge.object_id || retained.has(key(edge)))
+          continue;
+        await this.upsertRelationship(manager, edge);
+        retained.add(key(edge));
+      }
+    }
+    await this.exec(
+      manager,
+      'MATCH (e:Entity {entity_id: $source}) DETACH DELETE e',
+      params,
+    );
+  }
+
   async deleteByResource(resourceId: number): Promise<void> {
     await this.write((runner) =>
       this.exec(

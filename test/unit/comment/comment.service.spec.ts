@@ -20,6 +20,26 @@ describe('CommentService', () => {
     service = module.get(CommentService);
   });
 
+  it('inherits the target and blocks nested or resolved replies', async () => {
+    const root = buildComment({ id: 42 });
+    repo.findOne.mockResolvedValue(root);
+    repo.create.mockReturnValue(root);
+    await service.reply(42, ' Reply ');
+    expect(repo.create).toHaveBeenCalledWith({
+      parentId: 42,
+      content: 'Reply',
+      doc: root.doc,
+      resource: root.resource,
+    });
+    repo.findOne.mockResolvedValue({ ...root, parentId: 1 });
+    await expect(service.reply(42, 'Nested')).rejects.toThrow();
+    await expect(service.resolve(42, true)).rejects.toThrow();
+    repo.findOne.mockResolvedValue({ ...root, resolvedAt: new Date() });
+    await expect(service.reply(42, 'Closed')).rejects.toThrow();
+    await service.resolve(42, false);
+    expect(repo.preload).toHaveBeenCalledWith({ id: 42, resolvedAt: null });
+  });
+
   it('should find one by id', async () => {
     const c = buildComment();
     repo.findOneBy.mockResolvedValue(c);

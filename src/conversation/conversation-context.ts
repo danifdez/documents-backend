@@ -69,6 +69,7 @@ export interface ActiveContextSnapshot {
 
 export function buildActiveConversationContext(
   revision: ConversationArtifactRevisionEntity,
+  excludedTurns: ReadonlySet<string> = new Set(),
 ): ActiveConversationContext {
   const selected: Array<{ role: 'user' | 'assistant'; content: string }> = [];
   const omitted: ConversationArtifactMessage[] = [];
@@ -78,6 +79,8 @@ export function buildActiveConversationContext(
 
   for (let index = revision.messages.length - 1; index >= 0; index -= 1) {
     const message = revision.messages[index];
+    // Never reintroduce a cancelled request through the continuity digest.
+    if (excludedTurns.has(message.turnId)) continue;
     const clipped = clipContent(message.content, MAX_ACTIVE_MESSAGE_CHARS);
     const fits =
       !windowClosed &&

@@ -1,3 +1,4 @@
+import type { TableOrigin } from './table-provenance';
 import {
   Controller,
   Get,
@@ -19,6 +20,7 @@ import {
 } from '@nestjs/common';
 import { Response } from 'express';
 import { FileInterceptor } from '@nestjs/platform-express';
+import type { DatasetField } from './dataset.entity';
 import { DatasetService } from './dataset.service';
 import { DatasetQueryService, RecordFilter } from './dataset-query.service';
 import { DatasetCsvService } from './dataset-csv.service';
@@ -37,6 +39,7 @@ import {
   UpdateDatasetChartDto,
   ReExtractRowDto,
   ReExtractCellDto,
+  ReviewExtractionDto,
 } from './dto/dataset.dto';
 import { ImportDatasetDto, ImportConfirmDto } from './dto/import-dataset.dto';
 import { RequirePermissions } from '../auth/decorators/permissions.decorator';
@@ -100,7 +103,9 @@ export class DatasetController {
     body: {
       name: string;
       headers: string[];
+      types?: DatasetField['type'][];
       rows: string[][];
+      source?: TableOrigin;
       projectId?: number;
     },
   ) {
@@ -108,11 +113,59 @@ export class DatasetController {
       throw new HttpException('No headers provided', HttpStatus.BAD_REQUEST);
     }
 
-    const schema = this.csvService.inferSchema(body.headers, body.rows || []);
+    const schema: DatasetField[] = this.csvService.inferSchema(
+      body.headers,
+      body.rows || [],
+    );
+    if (body.types !== undefined) {
+      const allowed = [
+        'text',
+        'number',
+        'boolean',
+        'date',
+        'datetime',
+        'time',
+        'select',
+      ];
+      if (
+        !Array.isArray(body.types) ||
+        body.types.length !== schema.length ||
+        body.types.some((type) => !allowed.includes(type))
+      ) {
+        throw new BadRequestException('Provide one valid type per column');
+      }
+      if (
+        schema.some((field) => !field.key) ||
+        new Set(schema.map((field) => field.key)).size !== schema.length
+      ) {
+        throw new BadRequestException('Provide distinct column names');
+      }
+      schema.forEach((field, index) => {
+        field.type = body.types[index];
+        if (field.type === 'select') {
+          field.options = [
+            ...new Set(
+              (body.rows || []).map((row) => row[index]).filter(Boolean),
+            ),
+          ];
+        }
+      });
+    }
     const name = body.name || 'Table Dataset';
     const projectId = body.projectId ? Number(body.projectId) : undefined;
 
     const records = this.csvService.mapRowsToRecords(schema, body.rows || []);
+    if (body.source) {
+      return this.datasetService.importResourceTables(
+        name,
+        schema,
+        records,
+        projectId,
+        body.source,
+        body.headers,
+        body.rows,
+      );
+    }
 
     return await this.datasetService.createFromCsv(
       name,
@@ -216,6 +269,23 @@ export class DatasetController {
       fieldKey,
       this.executionService.resolveAccessScope(user).ownerPrincipal,
       { force: dto.force },
+    );
+  }
+
+  @Post(':id/records/:recordId/cells/:fieldKey/review')
+  @RequirePermissions(Permission.DATASETS)
+  reviewExtraction(
+    @Param('id', ParseIntPipe) id: number,
+    @Param('recordId', ParseIntPipe) recordId: number,
+    @Param('fieldKey') fieldKey: string,
+    @Body() dto: ReviewExtractionDto,
+  ) {
+    return this.extractionService.reviewCell(
+      id,
+      recordId,
+      fieldKey,
+      dto.proposalId,
+      dto.accept,
     );
   }
 

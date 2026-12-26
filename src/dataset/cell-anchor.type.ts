@@ -13,12 +13,20 @@
  */
 export interface CellAnchor {
   sourceResourceId: number;
+  table?: number;
+  row?: number;
+  column?: number;
   page: number | null;
   quote: string;
   extractedAt: string;
   model: string;
   promptVersion: string;
   editedByUser: boolean;
+  proposal?: {
+    id: string;
+    value: unknown;
+    anchor: Omit<CellAnchor, 'proposal'> | null;
+  };
 }
 
 export type ExtractionStatus =

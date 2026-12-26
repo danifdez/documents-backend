@@ -28,6 +28,24 @@ function revision(
 }
 
 describe('conversation context', () => {
+  it('excludes cancelled turns from both the active prompt and older context', () => {
+    const source = revision([
+      'cancelled request',
+      'accepted answer',
+      'active request',
+    ]);
+    const result = buildActiveConversationContext(
+      source,
+      new Set([source.messages[0].turnId]),
+    );
+    expect(result.conversation.map((item) => item.content)).toEqual([
+      'accepted answer',
+      'active request',
+    ]);
+    expect(result.continuityCapsule).toBeNull();
+    expect(source.messages).toHaveLength(3);
+  });
+
   it('keeps the exact revision when the conversation fits', () => {
     const context = buildActiveConversationContext(
       revision(['First', 'Second', 'Current request']),

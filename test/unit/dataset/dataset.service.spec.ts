@@ -39,7 +39,11 @@ describe('DatasetService', () => {
   let relations: ReturnType<typeof repository>;
   let links: ReturnType<typeof repository>;
   let charts: ReturnType<typeof repository>;
-  let resources: { findByIds: jest.Mock };
+  let resources: {
+    findByIds: jest.Mock;
+    findOne: jest.Mock;
+    getContentById: jest.Mock;
+  };
   const base: CreateDatasetDto = { name: 'Study data', schema: [] };
   const schema = [
     field('label', 'text', true),
@@ -54,7 +58,11 @@ describe('DatasetService', () => {
     relations = repository();
     links = repository();
     charts = repository();
-    resources = { findByIds: jest.fn() };
+    resources = {
+      findByIds: jest.fn(),
+      findOne: jest.fn(),
+      getContentById: jest.fn(),
+    };
     const module = await Test.createTestingModule({
       providers: [
         DatasetService,
@@ -74,6 +82,38 @@ describe('DatasetService', () => {
       ],
     }).compile();
     service = module.get(DatasetService);
+  });
+
+  it('imports anchored rows only within the source project', async () => {
+    resources.findOne.mockResolvedValue({ id: 9, project: { id: 3 } });
+    resources.getContentById.mockResolvedValue(
+      '<table><tr><th>Label</th></tr><tr><td>First</td></tr><tr><td>Second</td></tr></table>',
+    );
+    const transaction = jest.fn(async (run) =>
+      run({
+        getRepository: (entity: unknown) =>
+          entity === DatasetEntity ? datasets : records,
+      }),
+    );
+    Object.assign(datasets, { manager: { transaction } });
+    const run = (project: number) =>
+      service.importResourceTables(
+        'Study',
+        [field('label')],
+        [{ label: 'First' }, { label: 'Second' }],
+        project,
+        { resourceId: 9, tables: [1] },
+        ['Label'],
+        [['First'], ['Second']],
+      );
+    await expect(run(8)).rejects.toThrow(BadRequestException);
+    expect(transaction).not.toHaveBeenCalled();
+    await expect(run(3)).resolves.toMatchObject({ imported: 2 });
+    expect(transaction).toHaveBeenCalledTimes(1);
+    expect(records.save.mock.calls[0][0][1]).toMatchObject({
+      sourceResourceId: null,
+      cellMetadata: { label: { quote: 'Second', sourceResourceId: 9, row: 2 } },
+    });
   });
 
   describe('datasets and source configuration', () => {
@@ -651,6 +691,27 @@ describe('DatasetService', () => {
       relationType: 'one-to-many',
       name: null,
     };
+
+    it('distinguishes missing keys from ambiguous and unique column matches', async () => {
+      datasets.findOne.mockResolvedValue({ id: 1 });
+      const qb = createMockQueryBuilder();
+      qb.getMany.mockResolvedValue(
+        [1, '1', 1, 'B', '__proto__'].map((code, id) => ({
+          id,
+          data: { code },
+        })),
+      );
+      records.createQueryBuilder.mockReturnValue(qb);
+      const result = await service.resolveLinkedRecords(
+        1,
+        [1, 'B', 'missing', '__proto__'],
+        'code',
+      );
+      expect(result['1']).toBeNull();
+      expect(result.B).toEqual({ code: 'B' });
+      expect(result['__proto__']).toEqual({ code: '__proto__' });
+      expect(result.missing).toBeUndefined();
+    });
 
     it('looks up linked records by primary key or by a configured column', async () => {
       datasets.findOne.mockResolvedValue({ id: 1 });

@@ -53,6 +53,7 @@ export class MarkController {
     if (dto.doc) {
       markData.doc = { id: dto.doc } as any;
     } else if (dto.resource) {
+      if (dto.sourcePage) markData.sourcePage = dto.sourcePage;
       markData.resource = { id: dto.resource } as any;
     }
 

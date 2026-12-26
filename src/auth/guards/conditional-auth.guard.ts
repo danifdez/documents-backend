@@ -1,4 +1,5 @@
 import { Injectable, ExecutionContext } from '@nestjs/common';
+import type { Socket } from 'socket.io';
 import { AuthGuard } from '@nestjs/passport';
 import { Reflector } from '@nestjs/core';
 import { ConfigService } from '@nestjs/config';
@@ -11,6 +12,19 @@ export class ConditionalAuthGuard extends AuthGuard('jwt') {
     private readonly configService: ConfigService,
   ) {
     super();
+  }
+
+  getRequest(context: ExecutionContext) {
+    if (context.getType() !== 'ws') return super.getRequest(context);
+    // Passport expects HTTP headers. Socket.IO can supply its bearer token
+    // separately. Keep the handshake intact for the gateway's per-event checks.
+    const { handshake } = context.switchToWs().getClient<Socket>();
+    const token: unknown = handshake.auth?.token;
+    const authorization =
+      typeof token === 'string'
+        ? `Bearer ${token}`
+        : handshake.headers.authorization;
+    return { headers: { authorization } };
   }
 
   canActivate(context: ExecutionContext) {

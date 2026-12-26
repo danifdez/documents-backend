@@ -21,6 +21,14 @@ describe('TimelineService', () => {
   });
 
   describe('appendEvent', () => {
+    it('does not append manual events to a synchronized timeline', async () => {
+      repo.findOne.mockResolvedValue(buildTimeline({ syncDatasetId: 7 }));
+      await expect(
+        service.appendEvent(1, { title: 'Meeting', date: '2026-03-01' }),
+      ).rejects.toThrow('Disconnect the dataset');
+      expect(repo.save).not.toHaveBeenCalled();
+    });
+
     it('appends an event with a generated id and defaults', async () => {
       const timeline = buildTimeline({ timelineData: null });
       repo.findOne.mockResolvedValue(timeline);

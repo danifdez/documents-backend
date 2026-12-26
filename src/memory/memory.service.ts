@@ -1,6 +1,6 @@
 import { Injectable, NotFoundException } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { Repository } from 'typeorm';
+import { IsNull, Repository } from 'typeorm';
 import { AgentEntity } from '../agent/agent.entity';
 import { AssistantEntity } from '../assistant/assistant.entity';
 import { canonicalHash } from '../execution/execution-canonical';
@@ -43,7 +43,8 @@ export class MemoryService {
     const now = new Date();
     return this.memoryRepo.save(
       this.memoryRepo.create({
-        ...this.ownerWhere(ownerType, ownerId),
+        assistantId: ownerType === 'assistant' ? ownerId : null,
+        agentId: ownerType === 'agent' ? ownerId : null,
         ...values,
         contentHash: canonicalHash(values),
         sourceKind: 'manual',
@@ -121,13 +122,10 @@ export class MemoryService {
     return { deleted: result.affected ?? 0 };
   }
 
-  private ownerWhere(
-    ownerType: MemoryOwnerType,
-    ownerId: number,
-  ): Pick<MemoryEntryEntity, 'assistantId' | 'agentId'> {
+  private ownerWhere(ownerType: MemoryOwnerType, ownerId: number) {
     return ownerType === 'assistant'
-      ? { assistantId: ownerId, agentId: null }
-      : { assistantId: null, agentId: ownerId };
+      ? { assistantId: ownerId, agentId: IsNull() }
+      : { assistantId: IsNull(), agentId: ownerId };
   }
 
   private async ensureOwner(

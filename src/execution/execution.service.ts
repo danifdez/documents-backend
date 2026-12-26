@@ -1,3 +1,5 @@
+import { chatSourceWarning } from './chat-source-warning';
+import { WORKSPACE_FILE_READ_TOOL_NAME } from './execution-tool.constants';
 import { claimAvailable } from '../utils/claim-available';
 import { forEachSequential } from '../utils/for-each-sequential';
 import { readString } from '../utils/read-string';
@@ -2044,6 +2046,15 @@ export class ExecutionService {
         error,
         completion,
       });
+      const hasFileReads =
+        !error &&
+        rows.some(
+          (row) =>
+            row.executionId === executionId &&
+            row.eventType === 'operation.started' &&
+            (row.envelope.payload as Record<string, unknown>)?.name ===
+              WORKSPACE_FILE_READ_TOOL_NAME,
+        );
       const conversationMessage =
         await this.conversations.finishConversationTurn(
           manager,
@@ -2051,7 +2062,13 @@ export class ExecutionService {
           error
             ? ConversationTurnStatus.FAILED
             : ConversationTurnStatus.COMPLETED,
-          { reply: redactExecutionText(reply), error },
+          {
+            reply: redactExecutionText(reply),
+            error,
+            ...(hasFileReads
+              ? { warning: await chatSourceWarning(manager, executionId) }
+              : {}),
+          },
         );
       const resolvedPublication =
         publication ??
@@ -2492,6 +2509,23 @@ export class ExecutionService {
       ledger: execution.progressLedger,
       runtime: {
         status: execution.status,
+        elapsedMs: Math.max(0, Date.now() - execution.createdAt.getTime()),
+        delegations: tree
+          .filter((child) => child.taskType === 'delegated-agent')
+          .map((child) => ({
+            executionId: child.executionId,
+            status: child.status,
+            ...(child.payload &&
+            'goal' in child.payload &&
+            typeof child.payload.goal === 'string'
+              ? {
+                  objective: child.payload.goal
+                    .replace(/\s+/g, ' ')
+                    .trim()
+                    .slice(0, 160),
+                }
+              : {}),
+          })),
         activeSteps: activeSteps.map((step) => {
           const attempt = step.currentAttemptId
             ? attemptsById.get(step.currentAttemptId)

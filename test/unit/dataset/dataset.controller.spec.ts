@@ -102,6 +102,21 @@ describe('DatasetController', () => {
     ]);
   });
 
+  it('keeps explicit types and rejects invalid table mappings before creation', async () => {
+    const data = { name: 'Codes', headers: ['Code'], rows: [['003']] };
+    await controller.createFromTable({ ...data, types: ['text'] });
+    expect(datasets.createFromCsv).toHaveBeenCalledWith(
+      'Codes',
+      [expect.objectContaining({ type: 'text' })],
+      [{ code: '003' }],
+      undefined,
+    );
+    await expect(
+      controller.createFromTable({ ...data, types: [] }),
+    ).rejects.toThrow('one valid type');
+    expect(datasets.createFromCsv).toHaveBeenCalledTimes(1);
+  });
+
   it('imports tabular data and supports preview and confirmation of a column mapping', async () => {
     await expect(
       controller.createFromTable({ name: '', headers: [], rows: [] }),

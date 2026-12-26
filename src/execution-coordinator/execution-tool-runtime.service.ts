@@ -363,7 +363,7 @@ export class ExecutionToolRuntimeService {
         runtimeFingerprint: BACKEND_RUNTIME_FINGERPRINT,
         output: { kind: ExecutionStepKind.TOOL, toolResult: result },
         artifactRefs: result.artifactRefs,
-        error: result.error,
+        error: status === 'succeeded' ? null : result.error,
       },
     });
     if (!['received', 'duplicate'].includes(ack.code)) {
@@ -447,12 +447,18 @@ export class ExecutionToolRuntimeService {
     const maxChars = Number(plan.normalizedArguments.maxChars ?? 8_000);
     const read = await this.indexedFiles.readWithSync(owner, { filename });
     if (read.ok === false) {
+      // Missing inputs prevent this read, but the model can still use other
+      // sources. Keep policy, validation and unexpected failures terminal.
+      const unavailable =
+        read.error === 'not_found' || read.error === 'not_ready';
       return {
         schemaVersion: 'tool-result/1',
         operationId: plan.operationId,
         toolCallId: plan.toolCallId,
-        status: 'failed',
-        content: '',
+        status: unavailable ? 'not_executed' : 'failed',
+        content: unavailable
+          ? 'File unavailable. Use other supplied evidence and explain what is missing.'
+          : '',
         structuredContent: read,
         artifactRefs: [],
         sourceRefs: [],

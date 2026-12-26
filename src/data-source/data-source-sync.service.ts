@@ -237,7 +237,10 @@ export class DataSourceSyncService {
       prepared.schema,
       prepared.records,
     );
-    if (source.syncStrategy === 'incremental' && source.incrementalKey) {
+    if (source.syncStrategy === 'incremental') {
+      if (!source.incrementalKey?.trim()) {
+        throw new Error('Incremental sync requires a unique key');
+      }
       const changes = await this.updateIncrementalRecords(
         records,
         dataset.id,
@@ -271,6 +274,16 @@ export class DataSourceSyncService {
     const existing = await records.find({
       where: { dataset: { id: datasetId } },
     });
+    for (const rows of [existing.map((row) => row.data), validated]) {
+      const keys = new Set<string>();
+      for (const row of rows) {
+        const value = String(row?.[incrementalKey] ?? '');
+        if (!value.trim() || keys.has(value)) {
+          throw new Error('Incremental keys must be present and unique');
+        }
+        keys.add(value);
+      }
+    }
     const byKey = new Map(
       existing
         .map(

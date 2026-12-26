@@ -1,4 +1,6 @@
 import {
+  BadRequestException,
+  ConflictException,
   HttpException,
   HttpStatus,
   Injectable,
@@ -6,6 +8,7 @@ import {
 } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
+import { CorrectTranscriptDto } from './dto/correct-transcript.dto';
 import { ResourceEntity } from './resource.entity';
 import { EntityEntity } from '../entity/entity.entity';
 import { AuthorEntity } from '../author/author.entity';
@@ -52,6 +55,7 @@ export class ResourceService {
         title: true,
         path: true,
         project: true,
+        thread: { id: true, name: true },
         summary: true,
         keyPoints: true,
         keywords: true,
@@ -61,6 +65,7 @@ export class ResourceService {
         license: true,
         fileSize: true,
         pages: true,
+        transcriptSegments: true,
         uploadDate: true,
         url: true,
         language: true,
@@ -71,7 +76,39 @@ export class ResourceService {
         updatedAt: true,
       },
       where: { id },
-      relations: { project: true, authors: true },
+      relations: { project: true, authors: true, thread: true },
+    });
+  }
+
+  async correctTranscript(
+    id: number,
+    index: number,
+    dto: CorrectTranscriptDto,
+  ) {
+    const text = dto.text.trim();
+    if (!text) throw new BadRequestException('Empty transcript segment');
+    return this.repo.manager.transaction(async (manager) => {
+      const repository = manager.getRepository(ResourceEntity);
+      const resource = await repository.findOne({
+        where: { id },
+        select: { id: true, transcriptSegments: true },
+        lock: { mode: 'pessimistic_write' },
+      });
+      const segments = resource?.transcriptSegments;
+      const segment = segments?.[index];
+      if (!segments || !segment)
+        throw new NotFoundException('Segment not found');
+      if (
+        segment.start !== dto.start ||
+        (segment.correction ?? segment.text) !== dto.expected
+      ) {
+        throw new ConflictException('Transcript changed. Reopen the resource.');
+      }
+      // Preserve the imported transcript and timing for provenance and undo.
+      if (text === segment.text) delete segment.correction;
+      else segment.correction = text;
+      await repository.update(id, { transcriptSegments: segments });
+      return segment;
     });
   }
 
@@ -128,7 +165,10 @@ export class ResourceService {
         type: true,
         status: true,
         createdAt: true,
+        updatedAt: true,
+        thread: { id: true, name: true },
       },
+      relations: { thread: true },
       where: { project: { id: projectId } },
       order: { createdAt: 'DESC' },
     });

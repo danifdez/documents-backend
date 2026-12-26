@@ -30,6 +30,9 @@ export async function globalSimilaritySearch<T extends ObjectLiteral>(
     )
     .where(where, { q: like })
     .setParameter('s', searchTerm);
+  if (config.projectIdColumn) {
+    qb.addSelect(config.projectIdColumn, 'search_project_id');
+  }
   if (config.projectIdColumn && projectId) {
     qb.andWhere(`${config.projectIdColumn} = :projectId`, { projectId });
   }

@@ -1,6 +1,54 @@
 import { AgeGraphService } from '../../../src/graph/age-graph.service';
 
 describe('AgeGraphService', () => {
+  it('preserves edges and moves relationships once per source', async () => {
+    const row = {
+      subject_id: '1',
+      object_id: '3',
+      resource_id: '11',
+      project_id: '7',
+      predicate: '"IN"',
+      confidence: '0.9',
+      context: '"first paragraph"',
+    };
+    const manager = {
+      query: jest.fn(async (...[sql]: [string, string[]?]) =>
+        sql.includes('RETURN s.entity_id,')
+          ? [
+              row,
+              { ...row, subject_id: '2' },
+              { ...row, subject_id: '3', object_id: '1' },
+              { ...row, resource_id: '12' },
+              { ...row, object_id: '2' },
+            ]
+          : [],
+      ),
+    };
+    await new AgeGraphService({} as any).retireEntity(manager as any, 1, {
+      id: 2,
+      name: 'Survivor',
+      type: 'Place',
+    });
+    const moved = manager.query.mock.calls
+      .filter(([sql]) => sql.includes('MERGE (s)-'))
+      .map(([, args]) => JSON.parse(args![0]));
+    expect(moved).toEqual([
+      expect.objectContaining({
+        subject_id: 3,
+        object_id: 2,
+        resource_id: 11,
+        context: 'first paragraph',
+      }),
+      expect.objectContaining({
+        subject_id: 2,
+        object_id: 3,
+        resource_id: 12,
+        confidence: 0.9,
+      }),
+    ]);
+    expect(manager.query.mock.calls.at(-1)?.[0]).toContain('DETACH DELETE');
+  });
+
   it('replaces and verifies the exact extracted relationship graph', async () => {
     const manager = {
       query: jest.fn().mockImplementation(async (query: string) => {

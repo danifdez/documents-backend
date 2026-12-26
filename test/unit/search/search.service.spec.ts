@@ -49,6 +49,7 @@ describe('SearchService collections and blocks', () => {
     docs.globalSearch.mockResolvedValue([
       {
         d_id: 1,
+        search_project_id: 11,
         d_name: 'C++ notes',
         d_content: '<p>Readable C++</p>',
         score: '.95',
@@ -98,7 +99,7 @@ describe('SearchService collections and blocks', () => {
       [1, 'docs', 0.95],
       [2, 'resources', 0.9],
       [6, 'knowledge', 0.7],
-      [9, 'docs', 0.6],
+      [9, 'projects', 0.6],
       [3, 'canvases', 0.5],
       [12, 'resources', 0.4],
       [5, 'events', 0.3],
@@ -110,6 +111,7 @@ describe('SearchService collections and blocks', () => {
       expect.arrayContaining([
         expect.objectContaining({
           id: 1,
+          projectId: 11,
           highlightedName: '<strong>C++</strong> notes',
           highlightedContent: 'Readable <strong>C++</strong>',
         }),

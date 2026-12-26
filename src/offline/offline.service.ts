@@ -1,3 +1,4 @@
+import type { ResolveNoteDto } from './dto/sync-change.dto';
 import { forEachSequential } from '../utils/for-each-sequential';
 import {
   BadRequestException,
@@ -394,6 +395,55 @@ export class OfflineService {
     });
 
     return { files, excludedFiles };
+  }
+
+  async resolveNote(id: number, input: ResolveNoteDto) {
+    const repo = this.noteRepo;
+    if (!repo) throw new BadRequestException('Notes are unavailable');
+    return this.dataSource.transaction(async (manager) => {
+      const notes = manager.withRepository(repo);
+      const note = await notes.findOne({
+        where: { id },
+        lock: { mode: 'pessimistic_write' },
+      });
+      if (!note) throw new BadRequestException('Note no longer available');
+      if (note.updatedAt.getTime() !== Date.parse(input.expectedUpdatedAt)) {
+        return { status: 'conflict', serverData: note };
+      }
+      if (input.choice === 'server')
+        return { status: 'applied', serverData: note };
+      const patch = this.pickFields(
+        'note',
+        input.changes,
+        OfflineService.UPDATE_FIELDS,
+      );
+      if (input.choice === 'local') {
+        return {
+          status: 'applied',
+          serverData: await notes.save(Object.assign(note, patch)),
+        };
+      }
+      if (input.choice !== 'both')
+        throw new BadRequestException('Invalid resolution');
+      const linked = await notes.findOneOrFail({
+        where: { id },
+        relations: { project: true, thread: true },
+      });
+      const copy = notes.create({
+        title: note.title,
+        content: note.content,
+        status: note.status,
+        ...patch,
+        project: linked.project,
+        thread: linked.thread,
+      });
+      copy.title = copy.title + ' (local copy)';
+      return {
+        status: 'applied',
+        serverData: note,
+        copy: await notes.save(copy),
+      };
+    });
   }
 
   applySync(changes: SyncChangeDto[]) {

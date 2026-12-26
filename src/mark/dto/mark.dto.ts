@@ -1,7 +1,19 @@
-import { IsString, IsOptional, IsNumber, IsIn } from 'class-validator';
+import {
+  Min,
+  IsInt,
+  IsString,
+  IsOptional,
+  IsNumber,
+  IsIn,
+} from 'class-validator';
 import { MARK_TYPES, MarkType } from '../mark.entity';
 
 export class CreateMarkDto {
+  @IsOptional()
+  @IsInt()
+  @Min(1)
+  sourcePage?: number;
+
   @IsString()
   content: string;
 

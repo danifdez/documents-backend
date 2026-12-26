@@ -82,6 +82,19 @@ export class ResourceEntity {
   @Column({ type: 'text', nullable: true })
   content: string | null;
 
+  @Column({
+    type: 'jsonb',
+    name: 'transcript_segments',
+    nullable: true,
+    select: false,
+  })
+  transcriptSegments?: Array<{
+    start: number;
+    end: number;
+    text: string;
+    correction?: string;
+  }> | null;
+
   @Column({ type: 'text', name: 'translated_content', nullable: true })
   translatedContent: string | null;
 

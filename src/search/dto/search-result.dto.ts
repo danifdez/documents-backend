@@ -3,6 +3,7 @@ export interface SearchResultDto {
   name: string;
   score: number;
   collection:
+    | 'projects'
     | 'docs'
     | 'resources'
     | 'canvases'
@@ -11,6 +12,7 @@ export interface SearchResultDto {
     | 'knowledge'
     | 'entities'
     | 'datasets';
+  projectId?: number;
   highlightedName?: string;
   highlightedContent?: string;
   highlightedTitle?: string;

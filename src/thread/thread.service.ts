@@ -14,7 +14,16 @@ export class ThreadService {
   async findOne(id: number): Promise<ThreadEntity | null> {
     return await this.repository.findOne({
       where: { id },
-      relations: { parent: true, children: true },
+      relations: { parent: true, children: true, project: true },
+      select: {
+        id: true,
+        name: true,
+        description: true,
+        status: true,
+        createdAt: true,
+        updatedAt: true,
+        project: { id: true, name: true },
+      },
     });
   }
 

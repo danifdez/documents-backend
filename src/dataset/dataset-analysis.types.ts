@@ -35,7 +35,7 @@ export interface DatasetAnalysisParamsByTaskType {
   'time-series': {
     dateField: string;
     valueField: string;
-    period?: 'ME' | 'QE' | 'YE' | 'M' | 'Q' | 'Y' | 'A';
+    period?: 'D' | 'W' | 'ME' | 'QE' | 'YE' | 'M' | 'Q' | 'Y' | 'A';
   };
   outliers: { field: string };
   'pivot-table': {
@@ -44,7 +44,7 @@ export interface DatasetAnalysisParamsByTaskType {
     valueField?: string;
     fn?: DatasetAggregateFunction;
   };
-  summary: { [key: string]: never };
+  summary: Record<string, unknown>;
   query: {
     joinField?: string;
     filters?: DatasetFilterPayload[];
@@ -68,7 +68,10 @@ export interface DatasetAnalysisParamsByTaskType {
 export type DatasetAnalysisRequest = {
   [TTaskType in DatasetAnalysisTaskType]: {
     operation: TTaskType;
-    params: DatasetAnalysisParamsByTaskType[TTaskType];
+    params: DatasetAnalysisParamsByTaskType[TTaskType] & {
+      search?: string;
+      filters?: DatasetFilterPayload[];
+    };
   };
 }[DatasetAnalysisTaskType];
 

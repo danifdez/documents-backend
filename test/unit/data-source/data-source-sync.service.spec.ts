@@ -21,6 +21,42 @@ describe('DataSourceSyncService', () => {
     lastSyncRecordCount: null,
   });
 
+  it.each([
+    { key: '', rows: [{ id: 1 }] },
+    { key: 'id', rows: [{ id: ' ' }] },
+    { key: 'id', rows: [{ id: 1 }, { id: '1' }] },
+  ])(
+    'rejects invalid incremental keys before writing $rows',
+    async ({ key, rows }) => {
+      const records = {
+        find: jest.fn().mockResolvedValue([]),
+        save: jest.fn(),
+        delete: jest.fn(),
+      };
+      const prepareValidRecords = jest.fn().mockReturnValue({ records: rows });
+      const service = new DataSourceSyncService(
+        {} as any,
+        {} as any,
+        { prepareValidRecords } as any,
+        {} as any,
+      );
+      await expect(
+        service['writeDatasetRecords'](
+          records as any,
+          { id: 3 } as any,
+          {
+            ...createSource(),
+            syncStrategy: 'incremental',
+            incrementalKey: key,
+          } as any,
+          { records: rows, schema: [] } as any,
+        ),
+      ).rejects.toThrow(/Incremental/);
+      expect(records.save).not.toHaveBeenCalled();
+      expect(records.delete).not.toHaveBeenCalled();
+    },
+  );
+
   it('queues manual synchronization through the execution control plane', async () => {
     const source = createSource();
     const dataSources = {

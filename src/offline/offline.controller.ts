@@ -12,7 +12,7 @@ import {
 } from '@nestjs/common';
 import { OfflineService } from './offline.service';
 import { OfflineEnabledGuard } from './guards/offline-enabled.guard';
-import { ApplySyncDto } from './dto/sync-change.dto';
+import { ApplySyncDto, ResolveNoteDto } from './dto/sync-change.dto';
 import { RequirePermissions } from '../auth/decorators/permissions.decorator';
 import { Permission } from '../auth/permission.enum';
 
@@ -59,6 +59,15 @@ export class OfflineController {
       throw new BadRequestException('Too many changes in one sync (max 500)');
     }
     return await this.offlineService.applySync(body.changes);
+  }
+
+  @Post('notes/:id/resolve')
+  @RequirePermissions(Permission.WRITE)
+  resolveNote(
+    @Param('id', ParseIntPipe) id: number,
+    @Body() input: ResolveNoteDto,
+  ) {
+    return this.offlineService.resolveNote(id, input);
   }
 
   @Get('changes')

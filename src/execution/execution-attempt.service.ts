@@ -142,7 +142,15 @@ function toolResultFromStepResult(
 
 function expectedStepResultStatus(
   toolStatus: ToolResultContract['status'],
+  workerId: string,
 ): 'succeeded' | 'failed' | 'cancelled' {
+  // Local tools return an acknowledgement even when a read cannot run
+  // or confirmation is denied. The operation itself stays NOT_EXECUTED.
+  if (
+    toolStatus === 'not_executed' &&
+    workerId === LOCAL_TOOL_RUNTIME_WORKER_ID
+  )
+    return 'succeeded';
   if (toolStatus === 'succeeded') return 'succeeded';
   if (toolStatus === 'cancelled') return 'cancelled';
   return 'failed';
@@ -1134,7 +1142,7 @@ export class ExecutionAttemptService {
       );
       if (
         input.result.status !==
-        expectedStepResultStatus(canonicalToolResult.status)
+        expectedStepResultStatus(canonicalToolResult.status, input.workerId)
       ) {
         throw new BadRequestException('tool_result_status_mismatch');
       }
@@ -1580,7 +1588,10 @@ export class ExecutionAttemptService {
             error: acceptedError ?? null,
           },
         );
-        if (acceptedStatus === 'succeeded' && !executionHasTerminalIntent) {
+        if (
+          step.status === ExecutionStepStatus.COMPLETED &&
+          !executionHasTerminalIntent
+        ) {
           await releaseExecutionStepDependents(
             manager,
             step.stepId,
@@ -1699,9 +1710,9 @@ export class ExecutionAttemptService {
     acceptedError:
       Record<string, unknown> | ToolResultContract['error'] | null | undefined,
     options: {
-      toolOperationStatus:
-        | ReturnType<typeof operationStatusForToolResult>
-        | null;
+      toolOperationStatus: ReturnType<
+        typeof operationStatusForToolResult
+      > | null;
       executionHasTerminalIntent: boolean;
     },
   ): void {

@@ -13,7 +13,20 @@ export class CanvasService {
   ) {}
 
   async findOne(id: number): Promise<CanvasEntity | null> {
-    return await this.repository.findOneBy({ id });
+    return await this.repository.findOne({
+      where: { id },
+      relations: { thread: true, project: true },
+      select: {
+        id: true,
+        name: true,
+        canvasData: true,
+        content: true,
+        createdAt: true,
+        updatedAt: true,
+        thread: { id: true, name: true },
+        project: { id: true, name: true },
+      },
+    });
   }
 
   async create(dto: CreateCanvasDto): Promise<CanvasEntity> {

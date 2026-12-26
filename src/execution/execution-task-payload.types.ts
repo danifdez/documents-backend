@@ -297,6 +297,7 @@ export interface DatasetExtractRowPayload extends FinalizerIdentity {
   projectId: number | null;
   schema: DatasetFieldPayload[];
   columnsToExtract: string[];
+  reviewOnly?: boolean;
   documentText: string;
   sourceTitle: string;
   isAudio: boolean;

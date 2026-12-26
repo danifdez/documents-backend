@@ -1,4 +1,5 @@
 import { NotFoundException } from '@nestjs/common';
+import { IsNull } from 'typeorm';
 import { MemoryService } from '../../../src/memory/memory.service';
 import { createMockRepository } from '../../test-utils';
 
@@ -30,6 +31,9 @@ describe('MemoryService ownership', () => {
 
     await expect(service.list('assistant', 1, 'user-a')).resolves.toHaveLength(
       1,
+    );
+    expect(memoryRepo.find).toHaveBeenCalledWith(
+      expect.objectContaining({ where: { assistantId: 1, agentId: IsNull() } }),
     );
     expect(assistantRepo.findOneBy).toHaveBeenCalledWith({
       id: 1,

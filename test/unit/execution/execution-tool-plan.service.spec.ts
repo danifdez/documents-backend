@@ -867,6 +867,30 @@ describe('ExecutionToolPlanService', () => {
     );
   });
 
+  it('allows only the selected source on a read-only retry', async () => {
+    execution.payload = {
+      ...execution.payload,
+      ownerId: 1,
+      folderScope: '/workspace/project',
+      conversation: [
+        {
+          role: 'user',
+          content:
+            '[Read-only source recovery] Read ["notes.md"] again from the working folder.',
+        },
+      ],
+    };
+    const read = (filename: string) =>
+      service.prepare(
+        invocation({
+          name: 'workspace_files.read',
+          arguments: { filename, maxChars: 6000 },
+        }),
+      );
+    await expect(read('unrelated.md')).rejects.toThrow('source_not_selected');
+    await expect(read('notes.md')).resolves.toBeDefined();
+  });
+
   it('prepares a working-folder read for the personal assistant', async () => {
     execution.taskType = 'assistant-chat';
     execution.payload = {

@@ -21,7 +21,7 @@ describe('CanvasService', () => {
   });
 
   it('should find one', async () => {
-    repo.findOneBy.mockResolvedValue(buildCanvas());
+    repo.findOne.mockResolvedValue(buildCanvas());
     expect(await service.findOne(1)).toBeDefined();
   });
 

@@ -34,6 +34,41 @@ describe('RelationshipService', () => {
     );
   });
 
+  it('only queues non-empty sources with at least two confirmed entities', async () => {
+    resourceService.findOne.mockResolvedValue({ id: 7 });
+    resourceService.getContentById.mockResolvedValue('<p>Ada and Tom</p>');
+    executionService.create.mockResolvedValue({ executionId: 'job-7' });
+    const entities = [
+      { id: 1, name: 'Ada' },
+      { id: 2, name: 'Tom' },
+    ];
+    const extract = () => service.extractRelationships(7, 'user:1');
+    for (const count of [0, 1]) {
+      entityService.findByResourceId.mockResolvedValue(
+        entities.slice(0, count),
+      );
+      await expect(extract()).rejects.toMatchObject({ status: 400 });
+    }
+    entityService.findByResourceId.mockResolvedValue(entities);
+    resourceService.getContentById.mockResolvedValueOnce('<p> &nbsp; </p>');
+    await expect(extract()).rejects.toMatchObject({ status: 400 });
+    expect(executionService.create).not.toHaveBeenCalled();
+    await expect(extract()).resolves.toEqual({ executionId: 'job-7' });
+    expect(executionService.create).toHaveBeenCalledTimes(1);
+    expect(graphService.createRelationship).not.toHaveBeenCalled();
+  });
+
+  it('rejects missing input before scheduling a relationship extraction', async () => {
+    const extract = () => service.extractRelationships(7, 'user:1');
+    await expect(extract()).rejects.toMatchObject({ status: 404 });
+    resourceService.findOne.mockResolvedValue({ id: 7 });
+    await expect(extract()).rejects.toMatchObject({ status: 400 });
+    resourceService.getContentById.mockResolvedValue('One entity');
+    entityService.findByResourceId.mockResolvedValue([{ id: 1 }]);
+    await expect(extract()).rejects.toMatchObject({ status: 400 });
+    expect(executionService.create).not.toHaveBeenCalled();
+  });
+
   it('queries AGE directly without creating a Models execution', async () => {
     const graph = { entities: [], relationships: [] };
     graphService.queryByResource.mockResolvedValue(graph);

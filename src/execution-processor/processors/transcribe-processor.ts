@@ -24,6 +24,7 @@ export class TranscribeProcessor implements ExecutionProcessor {
     const resourceId = Number(execution.payload['resourceId']);
     const result = execution.result as {
       transcript?: string;
+      segments?: ResourceEntity['transcriptSegments'];
       language?: string;
       language_probability?: number;
       duration?: number;
@@ -72,6 +73,23 @@ export class TranscribeProcessor implements ExecutionProcessor {
       };
     }
 
+    const cues = result.segments;
+    const segments =
+      Array.isArray(cues) &&
+      cues.length &&
+      cues.every(
+        (cue, i) =>
+          cue &&
+          Number.isFinite(cue.start) &&
+          Number.isFinite(cue.end) &&
+          cue.start >= 0 &&
+          cue.end >= cue.start &&
+          (!i || cue.start >= cues[i - 1].start) &&
+          typeof cue.text === 'string',
+      ) &&
+      cues.map((cue) => cue.text).join(' ') === result.transcript
+        ? cues.map(({ start, end, text }) => ({ start, end, text }))
+        : null;
     const transcriptHtml =
       '<h3>Transcription</h3><div class="transcript">' +
       `${this.escapeHtml(result.transcript)}</div>`;
@@ -81,7 +99,11 @@ export class TranscribeProcessor implements ExecutionProcessor {
         effectKey: `transcribe-resource-content:${resourceId}`,
         effectType: 'resource_transcription_append',
         resourceKey: `resource:${resourceId}`,
-        intent: { resourceId, transcript: result.transcript },
+        intent: {
+          resourceId,
+          transcript: result.transcript,
+          ...(segments ? { segments } : {}),
+        },
       },
       async (manager) => {
         const repository = manager.getRepository(ResourceEntity);
@@ -95,10 +117,21 @@ export class TranscribeProcessor implements ExecutionProcessor {
           ? `${before}\n${transcriptHtml}`
           : transcriptHtml;
         resource.content = content;
+        resource.transcriptSegments = segments;
         resource.status = 'confirmed_extraction';
         await repository.save(resource);
-        const observed = await repository.findOneBy({ id: resourceId });
+        const observed = await repository.findOne({
+          where: { id: resourceId },
+          select: {
+            id: true,
+            content: true,
+            status: true,
+            transcriptSegments: true,
+          },
+        });
         if (
+          canonicalHash(observed?.transcriptSegments ?? null) !==
+            canonicalHash(segments) ||
           observed?.content !== content ||
           observed.status !== 'confirmed_extraction'
         ) {

@@ -1,5 +1,6 @@
 import {
   Controller,
+  BadRequestException,
   Get,
   Post,
   Body,
@@ -51,6 +52,23 @@ export class UserTaskController {
     @Body() dto: UpdateUserTaskDto,
   ): Promise<UserTaskEntity | null> {
     return await this.userTaskService.update(id, dto);
+  }
+
+  @Delete('completed/:scope/:id')
+  removeCompleted(
+    @Param('scope') scope: string,
+    @Param('id', ParseIntPipe) id: number,
+  ) {
+    if (
+      scope !== 'workspace' &&
+      (!/^[1-9]\d*$/.test(scope) || !Number.isSafeInteger(Number(scope)))
+    ) {
+      throw new BadRequestException('Invalid task scope');
+    }
+    return this.userTaskService.removeCompleted(
+      id,
+      scope === 'workspace' ? null : Number(scope),
+    );
   }
 
   @Delete(':id')

@@ -363,8 +363,14 @@ export class BibliographyService {
       .createQueryBuilder('b')
       .leftJoinAndSelect('b.project', 'project');
 
+    if (ids && !ids.length) return '';
     if (ids && ids.length > 0) {
       query = query.where('b.id IN (:...ids)', { ids });
+      if (projectId != null)
+        query = query.andWhere(
+          '(b.projectId = :projectId OR b.projectId IS NULL)',
+          { projectId },
+        );
     } else if (projectId != null) {
       query = query.where('b.projectId = :projectId OR b.projectId IS NULL', {
         projectId,

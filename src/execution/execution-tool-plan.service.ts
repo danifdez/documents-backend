@@ -531,7 +531,28 @@ export class ExecutionToolPlanService {
     if (!preparer) {
       throw new BadRequestException('tool_not_available');
     }
-    return preparer(invocation, execution);
+    const plan = preparer(invocation, execution);
+    const request = payload.conversation?.at(-1)?.content ?? '';
+    if (request.startsWith('[Read-only source recovery]')) {
+      const match =
+        /^\[Read-only source recovery\] Read (\[.*\]) again from the working folder\./.exec(
+          request,
+        );
+      let names: unknown;
+      try {
+        names = match && JSON.parse(match[1]);
+      } catch {
+        throw new BadRequestException('source_not_selected');
+      }
+      if (
+        invocation.name !== 'workspace_files.read' ||
+        !Array.isArray(names) ||
+        !names.includes(plan.normalizedArguments.filename)
+      ) {
+        throw new BadRequestException('source_not_selected');
+      }
+    }
+    return plan;
   }
 
   private async lockActiveExecution(

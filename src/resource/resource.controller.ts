@@ -25,6 +25,7 @@ import { ResourceEntity } from './resource.entity';
 import { AuthorService } from '../author/author.service';
 import { RequirePermissions } from '../auth/decorators/permissions.decorator';
 import { Permission } from '../auth/permission.enum';
+import { CorrectTranscriptDto } from './dto/correct-transcript.dto';
 import { UpdateResourceDto } from './dto/update-resource.dto';
 import { UploadResourceDto } from './dto/upload-resource.dto';
 
@@ -112,6 +113,16 @@ export class ResourceController {
     @Param('entityName') entityName: string,
   ): Promise<ResourceEntity[]> {
     return await this.resourceService.findByEntityName(entityName);
+  }
+
+  @Patch(':id/transcript/:index')
+  @RequirePermissions(Permission.WRITE)
+  correctTranscript(
+    @Param('id', ParseIntPipe) id: number,
+    @Param('index', ParseIntPipe) index: number,
+    @Body() dto: CorrectTranscriptDto,
+  ) {
+    return this.resourceService.correctTranscript(id, index, dto);
   }
 
   @Patch(':id')

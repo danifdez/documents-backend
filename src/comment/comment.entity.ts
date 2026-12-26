@@ -37,6 +37,18 @@ export class CommentEntity {
   @Column({ type: 'int', nullable: true })
   position: number | null;
 
+  @Column({ name: 'parent_id', type: 'int', nullable: true })
+  parentId?: number | null;
+
+  @Column({ name: 'source_page', type: 'int', nullable: true })
+  sourcePage?: number | null;
+
+  @Column({ name: 'source_time', type: 'double precision', nullable: true })
+  sourceTime?: number | null;
+
+  @Column({ name: 'resolved_at', type: 'timestamptz', nullable: true })
+  resolvedAt?: Date | null;
+
   @CreateDateColumn({ name: 'created_at' })
   createdAt: Date;
 

@@ -106,6 +106,16 @@ export class UserTaskService {
     return await this.repository.save(task);
   }
 
+  async removeCompleted(id: number, projectId: number | null) {
+    // Recheck both status and scope in the DELETE, even if the panel is stale.
+    const result = await this.repository.delete({
+      id,
+      status: 'completed',
+      ...(projectId === null ? {} : { project: { id: projectId } }),
+    });
+    return { deleted: result.affected === 1 };
+  }
+
   async remove(id: number): Promise<{ deleted: boolean }> {
     const task = await this.repository.findOneBy({ id });
     if (!task) return { deleted: false };

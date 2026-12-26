@@ -474,6 +474,7 @@ describe('ExecutionToolRuntimeService', () => {
       expect.objectContaining({
         result: expect.objectContaining({
           status: 'succeeded',
+          error: null,
           output: {
             kind: ExecutionStepKind.TOOL,
             toolResult: expect.objectContaining({
@@ -556,6 +557,34 @@ describe('ExecutionToolRuntimeService', () => {
       }),
     );
   });
+
+  it.each(['not_found', 'not_ready'])(
+    'allows synthesis without an unavailable file (%s)',
+    async (error) => {
+      attempts.claimReadyStep
+        .mockReset()
+        .mockResolvedValueOnce(workspaceReadAssignment())
+        .mockResolvedValueOnce(null);
+      indexedFiles.readWithSync.mockResolvedValue({ ok: false, error });
+      await expect(service.executeReady()).resolves.toBe(1);
+      expect(attempts.receiveResult).toHaveBeenCalledWith(
+        expect.objectContaining({
+          result: expect.objectContaining({
+            status: 'succeeded',
+            output: {
+              kind: ExecutionStepKind.TOOL,
+              toolResult: expect.objectContaining({
+                status: 'not_executed',
+                error: expect.objectContaining({
+                  code: 'workspace_file_' + error,
+                }),
+              }),
+            },
+          }),
+        }),
+      );
+    },
+  );
 
   it('reads a file through the trusted assistant working-folder owner', async () => {
     attempts.claimReadyStep

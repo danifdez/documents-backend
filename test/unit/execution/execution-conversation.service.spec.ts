@@ -16,6 +16,43 @@ function createService(): ExecutionConversationService {
 }
 
 describe('ExecutionConversationService', () => {
+  it('excludes cancelled turns and isolates a recovery from past requests and tools', async () => {
+    const service = createService();
+    const manager = {
+      getRepository: () => ({ find: async () => [{ turnId: 'b' }] }),
+    };
+    const messages = ['earlier', 'cancelled', 'new'].map((content, i) => ({
+      role: 'user',
+      content,
+      turnId: ['a', 'b', 'c'][i],
+    }));
+    const capabilities = {
+      tools: [{ name: 'workspace_files.read' }, { name: 'user_tasks.create' }],
+      skills: ['search'],
+    };
+    const context = (message: string) =>
+      service['activeContext'](
+        manager as never,
+        { sessionId: 'session', messages } as never,
+        message,
+        capabilities as never,
+      );
+    expect(
+      (await context('new')).conversation.map((row) => row.content),
+    ).toEqual(['earlier', 'new']);
+    expect(
+      (await context('[Read-only source recovery] Read ["a"]')).conversation,
+    ).toEqual([{ role: 'user', content: 'new' }]);
+    expect(capabilities).toEqual({
+      tools: [{ name: 'workspace_files.read' }],
+      skills: [],
+    });
+    await context(
+      '[Read-only source recovery] Use only the newly supplied text.',
+    );
+    expect(capabilities.tools).toEqual([]);
+  });
+
   it('ignores executions that do not own a chat turn', async () => {
     const manager = { getRepository: jest.fn() };
 

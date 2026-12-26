@@ -1,5 +1,6 @@
 import {
   IsString,
+  IsUUID,
   IsNotEmpty,
   IsOptional,
   IsArray,
@@ -188,4 +189,12 @@ export class UpdateDatasetChartDto {
 
   @IsOptional()
   config?: Record<string, any>;
+}
+
+export class ReviewExtractionDto {
+  @IsUUID()
+  proposalId: string;
+
+  @IsBoolean()
+  accept: boolean;
 }

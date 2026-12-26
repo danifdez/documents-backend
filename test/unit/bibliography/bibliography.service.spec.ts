@@ -414,6 +414,18 @@ describe('BibliographyService', () => {
       );
     });
 
+    it('keeps selected exports scoped and never widens an empty selection', async () => {
+      const qb = repo.createQueryBuilder();
+      qb.getMany.mockResolvedValue([]);
+      await service.exportBibTeX(1, [2]);
+      expect(qb.andWhere).toHaveBeenCalledWith(
+        '(b.projectId = :projectId OR b.projectId IS NULL)',
+        { projectId: 1 },
+      );
+      expect(await service.exportBibTeX(1, [])).toBe('');
+      expect(qb.getMany).toHaveBeenCalledTimes(1);
+    });
+
     it('should filter by specific ids when provided', async () => {
       const qb = repo.createQueryBuilder();
       qb.getMany.mockResolvedValue([]);

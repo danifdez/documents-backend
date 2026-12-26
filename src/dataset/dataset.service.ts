@@ -1,3 +1,4 @@
+import { readTableAnchors, TableOrigin } from './table-provenance';
 import { forEachSequential } from '../utils/for-each-sequential';
 import {
   Injectable,
@@ -344,6 +345,62 @@ export class DatasetService {
     await this.datasetRepository.delete({ id });
   }
 
+  async importResourceTables(
+    name: string,
+    schema: DatasetField[],
+    records: Record<string, unknown>[],
+    projectId: number | undefined,
+    source: TableOrigin,
+    headers: string[],
+    rows: string[][],
+  ) {
+    if (
+      !Number.isSafeInteger(source.resourceId) ||
+      source.resourceId <= 0 ||
+      !Array.isArray(rows) ||
+      records.length !== rows.length
+    )
+      throw new BadRequestException('Invalid table source');
+    const resource = await this.resourceService.findOne(source.resourceId);
+    if (!resource || resource.project?.id !== projectId)
+      throw new BadRequestException('Invalid project for source');
+    const content = await this.resourceService.getContentById(
+      source.resourceId,
+    );
+    const anchors = readTableAnchors(
+      content || '',
+      source,
+      headers,
+      rows,
+      schema,
+    );
+    const prepared = this.prepareValidRecords(schema, records);
+    if (prepared.errors.length)
+      throw new BadRequestException(
+        'Check data types before importing the tables',
+      );
+    return this.datasetRepository.manager.transaction(async (manager) => {
+      const datasets = manager.getRepository(DatasetEntity);
+      const dataset = await datasets.save(
+        datasets.create({ name, schema, project: resource.project ?? null }),
+      );
+      const items = manager.getRepository(DatasetRecordEntity);
+      // Only live extraction uses the unique source column. Snapshots link each cell.
+      const entries = prepared.records.map((data, i) =>
+        items.create({
+          dataset,
+          data,
+          cellMetadata: anchors[i],
+          sourceResourceId: null,
+          extractionStatus: 'extracted',
+          extractionError: null,
+        }),
+      );
+      await items.save(entries, { chunk: 100 });
+      return { dataset, imported: entries.length, errors: [] };
+    });
+  }
+
   async createFromCsv(
     name: string,
     schema: DatasetField[],
@@ -432,7 +489,7 @@ export class DatasetService {
     datasetId: number,
     values: (string | number)[],
     lookupField?: string,
-  ): Promise<Record<string, Record<string, any>>> {
+  ): Promise<Record<string, Record<string, any> | null>> {
     if (!values.length) return {};
     const dataset = await this.datasetRepository.findOne({
       where: { id: datasetId },
@@ -453,10 +510,12 @@ export class DatasetService {
         })
         .getMany();
 
-      const map: Record<string, Record<string, any>> = {};
+      // Missing keys have no match. A null value means the key is ambiguous.
+      const map: Record<string, Record<string, any> | null> =
+        Object.create(null);
       for (const r of records) {
         const key = String(r.data[lookupField]);
-        map[key] = r.data;
+        map[key] = Object.hasOwn(map, key) ? null : r.data;
       }
       return map;
     } else {
@@ -569,6 +628,7 @@ export class DatasetService {
       const existingAnchor = cellMetadata[key];
       if (!existingAnchor) continue;
       cellMetadata[key] = { ...existingAnchor, editedByUser: true };
+      delete cellMetadata[key].proposal;
     }
 
     record.data = newData;

@@ -31,3 +31,14 @@ export class ApplySyncDto {
   @Type(() => SyncChangeDto)
   changes: SyncChangeDto[];
 }
+
+export class ResolveNoteDto {
+  @IsDateString()
+  expectedUpdatedAt: string;
+
+  @IsIn(['both', 'server', 'local'])
+  choice: 'both' | 'server' | 'local';
+
+  @IsObject()
+  changes: Record<string, unknown>;
+}

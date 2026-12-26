@@ -42,6 +42,52 @@ describe('ResourceService', () => {
     service = module.get(ResourceService);
   });
 
+  describe('correctTranscript', () => {
+    const initial = { start: 5, end: 9, text: 'First reading' };
+    const update = jest.fn();
+    beforeEach(() => {
+      update.mockClear();
+      const resource = { transcriptSegments: [{ ...initial }] };
+      const repository = {
+        findOne: jest.fn().mockResolvedValue(resource),
+        update,
+      };
+      Object.assign(repo, {
+        manager: {
+          transaction: (run: (manager: object) => unknown) =>
+            run({ getRepository: () => repository }),
+        },
+      });
+    });
+
+    it('preserves imported text and timing when correcting and restoring a cue', async () => {
+      await service.correctTranscript(2, 0, {
+        expected: initial.text,
+        start: 5,
+        text: ' Corrected ',
+      });
+      expect(update).toHaveBeenCalledWith(2, {
+        transcriptSegments: [{ ...initial, correction: 'Corrected' }],
+      });
+      expect(
+        await service.correctTranscript(2, 0, {
+          expected: 'Corrected',
+          start: 5,
+          text: initial.text,
+        }),
+      ).toEqual(initial);
+    });
+
+    it.each([
+      { start: 7, expected: initial.text, text: 'Correction' },
+      { start: 5, expected: 'Older version', text: 'Correction' },
+      { start: 5, expected: initial.text, text: '  ' },
+    ])('refuses stale or empty edits', async (dto) => {
+      await expect(service.correctTranscript(2, 0, dto)).rejects.toThrow();
+      expect(update).not.toHaveBeenCalled();
+    });
+  });
+
   describe('findOne', () => {
     it('should return a resource by id', async () => {
       const resource = buildResource();

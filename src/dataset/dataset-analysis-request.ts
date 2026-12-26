@@ -29,6 +29,21 @@ export function parseDatasetAnalysisRequest(
     throw new BadRequestException('Unsupported dataset analysis operation');
   }
   const params = objectValue(paramsValue);
+  const request = parseOperation(operation, params);
+  if (operation !== 'query') {
+    Object.assign(
+      request.params,
+      optionalFilters(params),
+      optionalString(params, 'search'),
+    );
+  }
+  return request;
+}
+
+function parseOperation(
+  operation: DatasetAnalysisTaskType,
+  params: Record<string, unknown>,
+): DatasetAnalysisRequest {
   switch (operation) {
     case 'group-by':
       return {
@@ -79,7 +94,6 @@ export function parseDatasetAnalysisRequest(
           ...optionalEnum(params, 'sortBy', ['label', 'value'] as const),
           ...optionalEnum(params, 'sortOrder', ['asc', 'desc'] as const),
           ...optionalPositiveInteger(params, 'limit'),
-          ...optionalFilters(params),
         },
       };
     default:
@@ -125,6 +139,8 @@ function parseStatisticalAnalysisRequest(
           dateField: requiredString(params, 'dateField'),
           valueField: requiredString(params, 'valueField'),
           ...optionalEnum(params, 'period', [
+            'D',
+            'W',
             'ME',
             'QE',
             'YE',

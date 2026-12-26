@@ -1,3 +1,4 @@
+import { AgeGraphService } from '../../../src/graph/age-graph.service';
 import { Test, TestingModule } from '@nestjs/testing';
 import { getRepositoryToken } from '@nestjs/typeorm';
 import { NotFoundException } from '@nestjs/common';
@@ -33,6 +34,7 @@ describe('EntityService', () => {
     const module: TestingModule = await Test.createTestingModule({
       providers: [
         EntityService,
+        { provide: AgeGraphService, useValue: { retireEntity: jest.fn() } },
         { provide: getRepositoryToken(EntityEntity), useValue: repo },
         { provide: EntityTypeService, useValue: entityTypeService },
         { provide: ResourceService, useValue: resourceService },
@@ -135,6 +137,12 @@ describe('EntityService', () => {
   });
 
   describe('merge', () => {
+    it('never retires an entity into itself', async () => {
+      await expect(service.merge(3, 3)).rejects.toThrow(
+        'Select two distinct entities',
+      );
+      expect(repo.delete).not.toHaveBeenCalled();
+    });
     it('should throw NotFoundException if source not found', async () => {
       repo.findOne.mockResolvedValueOnce(null);
       await expect(service.merge(999, 1)).rejects.toThrow(NotFoundException);

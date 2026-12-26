@@ -38,7 +38,12 @@ describe('TranscribeProcessor', () => {
       executionId: '018f1d8a-54d7-7d63-a1ee-5e9a6adca701',
       lastEventId: '018f1d8a-54d7-7d63-a1ee-5e9a6adca702',
       payload: { resourceId: 7 },
-      result: { transcript, language: 'en', duration: 10 },
+      result: {
+        transcript,
+        segments: [{ start: 0, end: 10, text: transcript }],
+        language: 'en',
+        duration: 10,
+      },
     } as ExecutionEntity;
 
     await expect(processor.process(execution)).resolves.toEqual(
@@ -64,6 +69,9 @@ describe('TranscribeProcessor', () => {
         causedByEventId: execution.lastEventId,
       }),
     );
+    expect(resource).toMatchObject({
+      transcriptSegments: [{ start: 0, end: 10, text: transcript }],
+    });
     expect(resource.content).toContain('class="transcript"');
     expect(resource.status).toBe('confirmed_extraction');
   });

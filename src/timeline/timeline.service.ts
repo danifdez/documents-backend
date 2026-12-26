@@ -1,4 +1,4 @@
-import { Injectable } from '@nestjs/common';
+import { ConflictException, Injectable } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
 import { randomUUID } from 'node:crypto';
@@ -73,6 +73,11 @@ export class TimelineService {
   ): Promise<{ timelineId: number; event: TimelineEvent } | null> {
     const timeline = await this.repository.findOne({ where: { id } });
     if (!timeline) return null;
+    if (timeline.syncDatasetId != null) {
+      throw new ConflictException(
+        'Disconnect the dataset before adding events manually',
+      );
+    }
 
     const event: TimelineEvent = {
       id: randomUUID(),

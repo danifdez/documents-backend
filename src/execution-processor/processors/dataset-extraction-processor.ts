@@ -60,6 +60,8 @@ export class DatasetExtractionProcessor implements ExecutionProcessor {
       datasetId?: number;
       recordId?: number;
       columnsToExtract?: string[];
+      reviewOnly?: boolean;
+      resourceId?: number;
     };
     const recordId = Number(payload.recordId);
     const datasetId = Number(payload.datasetId);
@@ -90,6 +92,7 @@ export class DatasetExtractionProcessor implements ExecutionProcessor {
             recordId,
             status,
             resultHash: canonicalDomainHash({
+              ...(payload.reviewOnly && { reviewOnly: true }),
               result,
               columns,
               failureMessage,
@@ -117,6 +120,37 @@ export class DatasetExtractionProcessor implements ExecutionProcessor {
           if (status === 'failed') {
             record.extractionStatus = 'failed';
             record.extractionError = failureMessage;
+          } else if (payload.reviewOnly) {
+            const field = columns[0];
+            const current = record.cellMetadata?.[field];
+            const anchor = result?.cellMetadata?.[field];
+            if (
+              columns.length !== 1 ||
+              !current?.editedByUser ||
+              current.sourceResourceId !== payload.resourceId ||
+              record.sourceResourceId !== payload.resourceId ||
+              !Object.prototype.hasOwnProperty.call(
+                result?.data ?? {},
+                field,
+              ) ||
+              (result?.data?.[field] != null &&
+                anchor?.sourceResourceId !== payload.resourceId)
+            ) {
+              throw new DatasetExtractionRecordChangedError();
+            }
+            const next = anchor ? { ...anchor, editedByUser: false } : null;
+            if (next) delete next.proposal;
+            record.cellMetadata = {
+              ...record.cellMetadata,
+              [field]: {
+                ...current,
+                proposal: {
+                  id: execution.executionId,
+                  value: result!.data![field],
+                  anchor: result!.data![field] == null ? null : next,
+                },
+              },
+            };
           } else {
             this.applyExtractedColumns(record, columns, result);
           }

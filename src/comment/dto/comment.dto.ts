@@ -1,6 +1,32 @@
-import { IsString, IsOptional, IsNumber } from 'class-validator';
+import {
+  IsBoolean,
+  IsInt,
+  Min,
+  Matches,
+  IsString,
+  IsOptional,
+  IsNumber,
+} from 'class-validator';
 
+export class CommentReplyDto {
+  @IsString()
+  @Matches(/\S/)
+  content: string;
+}
+export class ResolutionDto {
+  @IsBoolean()
+  resolved: boolean;
+}
 export class CreateCommentDto {
+  @IsOptional()
+  @IsInt()
+  @Min(1)
+  sourcePage?: number;
+
+  @IsOptional()
+  @IsNumber()
+  @Min(0)
+  sourceTime?: number;
   @IsString()
   content: string;
 

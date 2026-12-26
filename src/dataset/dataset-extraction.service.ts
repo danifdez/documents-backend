@@ -1,6 +1,8 @@
+import { resourceText } from '../utils/text';
 import { forEachSequential } from '../utils/for-each-sequential';
 import {
   BadRequestException,
+  ConflictException,
   HttpException,
   HttpStatus,
   Injectable,
@@ -64,6 +66,11 @@ export class DatasetExtractionService {
       .filter((f) => f.description && f.description.trim().length > 0)
       .map((f) => f.key);
 
+    if (!columnsToExtract.length) {
+      throw new BadRequestException(
+        'Describe at least one field before extraction',
+      );
+    }
     const executionIds: string[] = [];
     await forEachSequential(resources, async (resource) => {
       const record = await this.upsertRow(datasetId, resource.id);
@@ -155,8 +162,50 @@ export class DatasetExtractionService {
       [fieldKey],
       dataset.project?.id ?? null,
       ownerPrincipal,
+      false,
+      !!currentAnchor?.editedByUser,
     );
     return { executionId: execution?.executionId ?? null };
+  }
+
+  async reviewCell(
+    datasetId: number,
+    recordId: number,
+    fieldKey: string,
+    proposalId: string,
+    accept: boolean,
+  ) {
+    return this.recordRepository.manager.transaction(async (manager) => {
+      const repository = manager.getRepository(DatasetRecordEntity);
+      const record = await repository.findOne({
+        where: { id: recordId, dataset: { id: datasetId } },
+        relations: { dataset: true },
+        relationLoadStrategy: 'query',
+        lock: { mode: 'pessimistic_write' },
+      });
+      if (!record || !record.dataset.schema.some((f) => f.key === fieldKey)) {
+        throw new NotFoundException('Cell no longer exists');
+      }
+      const current = record.cellMetadata[fieldKey];
+      const proposal = current?.proposal;
+      if (
+        !current?.editedByUser ||
+        !proposal ||
+        proposal.id !== proposalId ||
+        current.sourceResourceId !== record.sourceResourceId
+      ) {
+        throw new ConflictException('Cell changed. Reload before reviewing.');
+      }
+      if (accept) {
+        record.data[fieldKey] = proposal.value;
+        if (proposal.anchor) record.cellMetadata[fieldKey] = proposal.anchor;
+        else delete record.cellMetadata[fieldKey];
+      } else {
+        delete current.proposal;
+      }
+      await repository.save(record);
+      return { accepted: accept };
+    });
   }
 
   async proposeColumns(
@@ -259,8 +308,15 @@ export class DatasetExtractionService {
       const filter: string[] | undefined =
         dataset.sourceConfig?.resourceTypeFilter;
       if (filter && filter.length > 0) {
-        const wanted = new Set(filter);
-        return all.filter((r) => r.mimeType && wanted.has(r.mimeType));
+        return all.filter((resource) => {
+          const type = resource.mimeType?.split(';', 1)[0].trim().toLowerCase();
+          return (
+            type &&
+            filter.some((f) =>
+              f.endsWith('/') ? type.startsWith(f) : type === f,
+            )
+          );
+        });
       }
       return all;
     }
@@ -275,7 +331,7 @@ export class DatasetExtractionService {
     dataset: DatasetEntity,
     projectId: number | null,
   ): Promise<ResourceEntity[]> {
-    const ids: number[] = dataset.sourceConfig?.resourceIds ?? [];
+    const ids = [...new Set<number>(dataset.sourceConfig?.resourceIds ?? [])];
     if (ids.length === 0) return [];
     const resources = await Promise.all(
       ids.map((id) => this.resourceService.findOne(id)),
@@ -329,8 +385,16 @@ export class DatasetExtractionService {
     projectId: number | null,
     ownerPrincipal: string,
     captureInference = false,
+    reviewOnly = false,
   ) {
     const content = await this.resourceService.getContentById(resource.id);
+    if (!reviewOnly && !resourceText(content ?? '').trim()) {
+      record.extractionStatus = 'failed';
+      record.extractionError =
+        'No readable text. Check the source or transcript before retrying.';
+      await this.recordRepository.save(record);
+      return null;
+    }
     const mediaType = resource.mimeType?.split(';', 1)[0]?.trim().toLowerCase();
     const isAudio = mediaType?.startsWith('audio/') ?? false;
     const fieldsForPayload: DatasetField[] = dataset.schema.filter(
@@ -344,6 +408,7 @@ export class DatasetExtractionService {
       projectId,
       schema: fieldsForPayload,
       columnsToExtract,
+      ...(reviewOnly && { reviewOnly }),
       documentText: content ?? '',
       sourceTitle: resource.title ?? resource.name ?? '',
       isAudio,

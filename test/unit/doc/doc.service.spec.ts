@@ -21,8 +21,14 @@ describe('DocService', () => {
   });
 
   it('should find one by id', async () => {
-    repo.findOneBy.mockResolvedValue(buildDoc());
+    repo.findOne.mockResolvedValue(buildDoc());
     expect(await service.findOne(1)).toBeDefined();
+    expect(repo.findOne).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: { id: 1 },
+        relations: { project: true, thread: true },
+      }),
+    );
   });
 
   it('should create doc', async () => {

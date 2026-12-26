@@ -17,11 +17,13 @@ import {
 
 describe('OfflineService applySync', () => {
   let service: OfflineService;
+  let notes: MockRepository<NoteEntity>;
   let docRepo: MockRepository<DocEntity>;
   let dataSource: { transaction: jest.Mock };
   let manager: { withRepository: jest.Mock };
 
   beforeEach(() => {
+    notes = createMockRepository<NoteEntity>();
     docRepo = createMockRepository<DocEntity>();
     manager = { withRepository: jest.fn((repo) => repo) };
     dataSource = {
@@ -34,12 +36,54 @@ describe('OfflineService applySync', () => {
       createMockRepository<CommentEntity>() as any,
       createMockRepository<MarkEntity>() as any,
       createMockRepository<ReadingPointEntity>() as any,
-      createMockRepository<NoteEntity>() as any,
+      notes as any,
       createMockRepository<ProjectEntity>() as any,
       { getFile: jest.fn() } as any,
       { get: (_key: string, fallback: string) => fallback } as any,
       dataSource as any,
     );
+  });
+
+  it('refuses a stale decision under a write lock', async () => {
+    const note = { id: 8, updatedAt: new Date(5000) };
+    notes.findOne.mockResolvedValue(note);
+    const result = await service.resolveNote(8, {
+      choice: 'local',
+      expectedUpdatedAt: new Date(1).toISOString(),
+      changes: { content: 'draft' },
+    });
+    expect(result).toEqual({ status: 'conflict', serverData: note });
+    expect(notes.findOne).toHaveBeenCalledWith({
+      where: { id: 8 },
+      lock: { mode: 'pessimistic_write' },
+    });
+    expect(notes.save).not.toHaveBeenCalled();
+  });
+
+  it('keeps the original and copies only permitted fields into a new note', async () => {
+    const note = {
+      id: 8,
+      title: 'Reading',
+      content: 'remote',
+      updatedAt: new Date(5000),
+    };
+    notes.findOne.mockResolvedValue(note);
+    const repo = notes as unknown as { findOneOrFail: jest.Mock };
+    repo.findOneOrFail = jest
+      .fn()
+      .mockResolvedValue({ ...note, project: { id: 3 } });
+    notes.create.mockImplementation((data) => data);
+    notes.save.mockImplementation(async (data) => ({ ...data, id: 12 }));
+    const result = await service.resolveNote(8, {
+      choice: 'both',
+      expectedUpdatedAt: note.updatedAt.toISOString(),
+      changes: { id: 50, project: { id: 44 }, content: 'local' },
+    });
+    expect(result).toMatchObject({
+      status: 'applied',
+      serverData: { id: 8, content: 'remote' },
+      copy: { id: 12, content: 'local', project: { id: 3 } },
+    });
   });
 
   const change = (overrides: Record<string, any> = {}) => ({

@@ -151,6 +151,55 @@ describe('Dataset extraction entry points', () => {
   });
 
   describe('extract all rows', () => {
+    it('matches preview MIME groups and isolates unreadable sources from valid rows', async () => {
+      const dataset = {
+        id: 1,
+        project: { id: 3 },
+        schema,
+        sourceMode: 'project_resources',
+        sourceConfig: {
+          resourceTypeFilter: ['application/pdf', 'text/', 'audio/'],
+        },
+      };
+      datasets.findOne.mockResolvedValue(dataset);
+      resources.findByProject.mockResolvedValue([
+        { id: 1, mimeType: 'application/pdf' },
+        { id: 2, mimeType: 'Text/Markdown; charset=utf-8' },
+        { id: 3, mimeType: 'audio/wav' },
+        { id: 4, mimeType: 'image/png' },
+      ]);
+      resources.getContentById.mockImplementation(async (id) =>
+        id === 2 ? '<p> </p>' : 'Source ' + id,
+      );
+      expect((await service.extractAll(1, '7')).rowsQueued).toBe(2);
+      expect(rows.save).toHaveBeenCalledWith(
+        expect.objectContaining({
+          sourceResourceId: 2,
+          extractionStatus: 'failed',
+        }),
+      );
+      expect(
+        executions.create.mock.calls.map(([, , payload]) => [
+          payload.resourceId,
+          payload.isAudio,
+          payload.columnsToExtract,
+        ]),
+      ).toEqual([
+        [1, false, ['name']],
+        [3, true, ['name']],
+      ]);
+      resources.getContentById.mockResolvedValue('Readable text');
+      expect((await service.extractAll(1, '7')).rowsQueued).toBe(3);
+      datasets.findOne.mockResolvedValue({
+        ...dataset,
+        schema: schema.slice(1),
+      });
+      await expect(service.extractAll(1, '7')).rejects.toThrow(
+        'Describe at least one field',
+      );
+      expect(executions.create).toHaveBeenCalledTimes(5);
+    });
+
     it('queues matching project documents with their execution owner', async () => {
       datasets.findOne.mockResolvedValue({
         id: 1,
@@ -401,6 +450,7 @@ describe('Dataset extraction entry points', () => {
       ).resolves.toEqual({ executionId: 'queued' });
       expect(executions.create.mock.calls[0][2]).toMatchObject({
         columnsToExtract: ['name'],
+        reviewOnly: true,
         projectId: 4,
         sourceTitle: 'Page',
         isAudio: false,
@@ -409,6 +459,52 @@ describe('Dataset extraction entry points', () => {
       expect(rows.save).not.toHaveBeenCalled();
     });
   });
+
+  it.each([true, false])(
+    'reviews only the latest proposed value under a row lock (%s)',
+    async (accept) => {
+      const next = { sourceResourceId: 8, editedByUser: false, quote: 'New' };
+      const proposal = { id: 'current', value: 'New', anchor: next };
+      const row = {
+        dataset: { schema: [{ key: 'name' }] },
+        data: { name: 'Manual' },
+        sourceResourceId: 8,
+        cellMetadata: {
+          name: { sourceResourceId: 8, editedByUser: true, proposal },
+        },
+      };
+      const repo = {
+        findOne: jest.fn().mockResolvedValue(row),
+        save: jest.fn(),
+      };
+      const manager = { getRepository: () => repo };
+      const records = { manager: { transaction: (fn) => fn(manager) } };
+      const service = new DatasetExtractionService(
+        {} as any,
+        records as any,
+        {} as any,
+        {} as any,
+      );
+      await expect(
+        service.reviewCell(1, 2, 'name', 'old', accept),
+      ).rejects.toThrow('Cell changed');
+      expect(repo.save).not.toHaveBeenCalled();
+      await service.reviewCell(1, 2, 'name', 'current', accept);
+      expect(repo.findOne).toHaveBeenCalledWith(
+        expect.objectContaining({
+          where: { id: 2, dataset: { id: 1 } },
+          lock: { mode: 'pessimistic_write' },
+        }),
+      );
+      expect(row.data.name).toBe(accept ? 'New' : 'Manual');
+      expect(row.cellMetadata.name.editedByUser).toBe(!accept);
+      expect(row.cellMetadata.name.proposal).toBeUndefined();
+      await expect(
+        service.reviewCell(1, 2, 'name', 'current', !accept),
+      ).rejects.toThrow('Cell changed');
+      expect(repo.save).toHaveBeenCalledTimes(1);
+    },
+  );
 
   it('caps column proposals to three sources and 2,000 characters per source', async () => {
     resources.findOne

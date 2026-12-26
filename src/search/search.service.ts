@@ -54,10 +54,8 @@ interface SearchCollection {
 }
 
 const COLLECTION_MAPPERS: Record<string, CollectionMapperConfig> = {
-  // Projects surface through the docs collection and carry a fixed relevance
-  // since project search returns no score.
   projects: {
-    collection: 'docs',
+    collection: 'projects',
     id: (r) => r.id,
     name: (r) => r.name,
     score: () => 0.6,
@@ -394,6 +392,7 @@ export class SearchService {
       name: config.name(r),
       score: config.score ? config.score(r) : Number.parseFloat(r.score) || 0,
       collection: config.collection,
+      ...(r.search_project_id && { projectId: Number(r.search_project_id) }),
       ...config.highlights(r, highlight),
     }));
   }

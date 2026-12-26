@@ -20,6 +20,23 @@ describe('UserTaskService', () => {
     service = module.get(UserTaskService);
   });
 
+  it('only clears a completed task that still matches the confirmed scope', async () => {
+    repo.delete
+      .mockResolvedValueOnce({ affected: 0 })
+      .mockResolvedValueOnce({ affected: 1 });
+    expect(await service.removeCompleted(17, 3)).toEqual({ deleted: false });
+    expect(repo.delete).toHaveBeenCalledWith({
+      id: 17,
+      status: 'completed',
+      project: { id: 3 },
+    });
+    expect(await service.removeCompleted(17, null)).toEqual({ deleted: true });
+    expect(repo.delete).toHaveBeenLastCalledWith({
+      id: 17,
+      status: 'completed',
+    });
+  });
+
   it('should find all', async () => {
     repo.find.mockResolvedValue([buildUserTask()]);
     expect(await service.findAll()).toHaveLength(1);

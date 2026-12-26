@@ -96,6 +96,22 @@ describe('parseDatasetAnalysisRequest', () => {
     },
   );
 
+  it.each(['D', 'W'])(
+    'keeps %s buckets and table scope in statistical requests',
+    (period) => {
+      const params = {
+        dateField: 'date',
+        valueField: 'visits',
+        period,
+        search: 'park',
+        filters: [{ field: 'visits', operator: 'gte', value: '0' }],
+      };
+      expect(
+        parseDatasetAnalysisRequest('time-series', params, 'summary').params,
+      ).toEqual(params);
+    },
+  );
+
   it('normalizes chart filters and optional controls', () => {
     expect(
       parseDatasetAnalysisRequest(

@@ -41,6 +41,9 @@ export class MarkEntity {
   @Column({ type: 'varchar', length: 16, default: 'highlight' })
   type: MarkType;
 
+  @Column({ name: 'source_page', type: 'int', nullable: true })
+  sourcePage?: number | null;
+
   @CreateDateColumn({ name: 'created_at' })
   createdAt: Date;
 

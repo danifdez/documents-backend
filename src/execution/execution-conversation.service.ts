@@ -98,6 +98,35 @@ export class ExecutionConversationService {
     return { sessionRepo, turnRepo, session, turn };
   }
 
+  private async activeContext(
+    manager: EntityManager,
+    revision: ConversationArtifactRevisionEntity,
+    message: string,
+    capabilities: Awaited<ReturnType<typeof buildActiveCapabilitySet>>,
+  ) {
+    const cancelled = await manager.getRepository(ConversationTurnEntity).find({
+      select: { turnId: true },
+      where: {
+        sessionId: revision.sessionId,
+        status: ConversationTurnStatus.CANCELLED,
+      },
+    });
+    const excluded = new Set(cancelled.map((turn) => turn.turnId));
+    // A recovery request is an isolated read. Do not replay old commands,
+    // attached snapshots or a partial answer from a previous turn.
+    if (message.startsWith('[Read-only source recovery]')) {
+      for (const prior of revision.messages.slice(0, -1))
+        excluded.add(prior.turnId);
+      capabilities.tools = capabilities.tools.filter(
+        (tool) =>
+          tool.name === 'workspace_files.read' &&
+          message.startsWith('[Read-only source recovery] Read '),
+      );
+      capabilities.skills = [];
+    }
+    return buildActiveConversationContext(revision, excluded);
+  }
+
   async finishConversationTurn(
     manager: EntityManager,
     execution: ExecutionEntity,
@@ -105,7 +134,11 @@ export class ExecutionConversationService {
       | ConversationTurnStatus.COMPLETED
       | ConversationTurnStatus.FAILED
       | ConversationTurnStatus.CANCELLED,
-    response?: { reply: string; error: string | null },
+    response?: {
+      reply: string;
+      error: string | null;
+      warning?: Record<string, unknown> | null;
+    },
   ): Promise<ChatMessageEntity | null> {
     if (!isChatTurnTaskType(execution.taskType)) {
       return null;
@@ -201,7 +234,11 @@ export class ExecutionConversationService {
   private async saveConversationReply(
     manager: EntityManager,
     execution: ExecutionEntity,
-    response: { reply: string; error: string | null },
+    response: {
+      reply: string;
+      error: string | null;
+      warning?: Record<string, unknown> | null;
+    },
   ): Promise<ChatMessageEntity> {
     const ownerId = Number(executionPayloadOwnerId(execution.payload));
     if (!Number.isInteger(ownerId) || ownerId < 1) {
@@ -228,7 +265,7 @@ export class ExecutionConversationService {
           turnId: execution.turnId,
           executionId: execution.executionId,
           error: response.error,
-          event: null,
+          event: response.warning ?? null,
         }),
       );
     }
@@ -241,7 +278,7 @@ export class ExecutionConversationService {
         turnId: execution.turnId,
         executionId: execution.executionId,
         error: response.error,
-        event: null,
+        event: response.warning ?? null,
       }),
     );
   }
@@ -325,7 +362,6 @@ export class ExecutionConversationService {
     if (!nextExecution?.lastEventId) {
       throw new ConflictException('queued_turn_execution_missing');
     }
-    const activeContext = buildActiveConversationContext(revision);
     const ownerConfig = await this.conversationOwnerConfig(
       manager,
       session.ownerType,
@@ -344,13 +380,22 @@ export class ExecutionConversationService {
       ...(session.ownerType === 'agent'
         ? { systemPrompt: ownerConfig.systemPrompt }
         : {}),
-      ...activeContext,
-      activeMemory: await buildActiveMemoryContext(
+      ...(await this.activeContext(
         manager,
-        session.ownerType,
-        session.ownerId,
+        revision,
         userMessage.content,
-      ),
+        activeCapabilities,
+      )),
+      activeMemory: userMessage.content.startsWith(
+        '[Read-only source recovery]',
+      )
+        ? null
+        : await buildActiveMemoryContext(
+            manager,
+            session.ownerType,
+            session.ownerId,
+            userMessage.content,
+          ),
       activeCapabilities,
     };
     await executionRepo.save(nextExecution);
@@ -567,13 +612,20 @@ export class ExecutionConversationService {
       const executionPayload = activeRevision
         ? {
             ...canonicalPayload,
-            ...buildActiveConversationContext(activeRevision),
-            activeMemory: await buildActiveMemoryContext(
+            ...(await this.activeContext(
               manager,
-              ownerType,
-              ownerId,
+              activeRevision,
               safeMessage,
-            ),
+              activeCapabilities!,
+            )),
+            activeMemory: safeMessage.startsWith('[Read-only source recovery]')
+              ? null
+              : await buildActiveMemoryContext(
+                  manager,
+                  ownerType,
+                  ownerId,
+                  safeMessage,
+                ),
             activeCapabilities,
           }
         : canonicalPayload;

@@ -1,4 +1,9 @@
-import { Injectable, NotFoundException } from '@nestjs/common';
+import { AgeGraphService } from '../graph/age-graph.service';
+import {
+  BadRequestException,
+  Injectable,
+  NotFoundException,
+} from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Brackets, Repository } from 'typeorm';
 import { EntityEntity, EntityAlias, EntityTranslation } from './entity.entity';
@@ -15,6 +20,7 @@ export class EntityService {
     private readonly repository: Repository<EntityEntity>,
     private readonly entityTypeService: EntityTypeService,
     private readonly resourceService: ResourceService,
+    private readonly graph: AgeGraphService,
   ) {}
 
   async findAll(): Promise<EntityEntity[]> {
@@ -315,10 +321,18 @@ export class EntityService {
   }
 
   async remove(id: number): Promise<void> {
-    await this.repository.delete({ id });
+    await this.repository.manager.transaction(async (manager) => {
+      await this.graph.retireEntity(manager, id);
+      await manager.getRepository(EntityEntity).delete({ id });
+    });
   }
 
   merge(sourceEntityId: number, targetEntityId: number): Promise<EntityEntity> {
+    if (sourceEntityId === targetEntityId) {
+      return Promise.reject(
+        new BadRequestException('Select two distinct entities'),
+      );
+    }
     function requireEntity(
       entity: EntityEntity | null | undefined,
       role: 'Source' | 'Target',
@@ -471,6 +485,12 @@ export class EntityService {
         'UPDATE knowledge_entries SET entity_id = $1 WHERE entity_id = $2',
         [targetEntityId, sourceEntityId],
       );
+
+      await this.graph.retireEntity(manager, sourceEntityId, {
+        id: targetEntity.id,
+        name: targetEntity.name,
+        type: targetEntity.entityType?.name ?? 'UNKNOWN',
+      });
 
       // Delete the source entity
       await repository.delete({ id: sourceEntityId });

@@ -1,5 +1,9 @@
 import { forEachSequential } from '../utils/for-each-sequential';
-import { Injectable } from '@nestjs/common';
+import {
+  BadRequestException,
+  Injectable,
+  NotFoundException,
+} from '@nestjs/common';
 import { ExecutionService } from '../execution/execution.service';
 import { ExecutionPriority } from '../execution/execution-priority.enum';
 import { ResourceService } from '../resource/resource.service';
@@ -138,15 +142,18 @@ export class RelationshipService {
   ): Promise<{ executionId: string }> {
     const resource = await this.resourceService.findOne(resourceId);
     if (!resource) {
-      throw new Error(`Resource with ID ${resourceId} not found`);
+      throw new NotFoundException(`Resource with ID ${resourceId} not found`);
     }
     const content = await this.resourceService.getContentById(resourceId);
-    if (!content) {
-      throw new Error(`Resource with ID ${resourceId} has no content`);
+    const paragraphs = content ? extractTextFromHtml(content) : [];
+    if (!paragraphs.length) {
+      throw new BadRequestException(
+        `Resource with ID ${resourceId} has no content`,
+      );
     }
     const entities = await this.entityService.findByResourceId(resourceId);
     if (entities.length < 2) {
-      throw new Error(
+      throw new BadRequestException(
         `Resource with ID ${resourceId} needs at least two confirmed entities`,
       );
     }
@@ -157,7 +164,7 @@ export class RelationshipService {
       type: entity.entityType?.name || 'UNKNOWN',
     }));
     const steps = buildRelationshipExtractionWorkflowSteps(
-      extractTextFromHtml(content),
+      paragraphs,
       workflowEntities,
     );
     const execution = await this.executionService.create(

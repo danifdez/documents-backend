@@ -10,7 +10,12 @@ import {
 } from '@nestjs/common';
 import { CommentService } from './comment.service';
 import { CommentEntity } from './comment.entity';
-import { CreateCommentDto, UpdateCommentDto } from './dto/comment.dto';
+import {
+  CommentReplyDto,
+  ResolutionDto,
+  CreateCommentDto,
+  UpdateCommentDto,
+} from './dto/comment.dto';
 import { RequirePermissions } from '../auth/decorators/permissions.decorator';
 import { Permission } from '../auth/permission.enum';
 
@@ -53,10 +58,24 @@ export class CommentController {
     if (dto.doc) {
       commentData.doc = { id: dto.doc } as any;
     } else if (dto.resource) {
+      commentData.sourcePage = dto.sourcePage ?? null;
+      commentData.sourceTime = dto.sourceTime ?? null;
       commentData.resource = { id: dto.resource } as any;
     }
 
     return await this.commentService.create(commentData);
+  }
+
+  @Post(':id/replies')
+  @RequirePermissions(Permission.WRITE)
+  reply(@Param('id', ParseIntPipe) id: number, @Body() dto: CommentReplyDto) {
+    return this.commentService.reply(id, dto.content);
+  }
+
+  @Post(':id/resolution')
+  @RequirePermissions(Permission.WRITE)
+  resolve(@Param('id', ParseIntPipe) id: number, @Body() dto: ResolutionDto) {
+    return this.commentService.resolve(id, dto.resolved);
   }
 
   @Patch(':id')
@@ -65,7 +84,13 @@ export class CommentController {
     @Param('id', ParseIntPipe) id: number,
     @Body() dto: UpdateCommentDto,
   ): Promise<CommentEntity | null> {
-    return await this.commentService.update(id, dto);
+    return await this.commentService.update(id, {
+      content: dto.content,
+      quote: dto.quote,
+      prefix: dto.prefix,
+      suffix: dto.suffix,
+      position: dto.position,
+    });
   }
 
   @Delete(':id')

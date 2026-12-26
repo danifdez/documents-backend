@@ -55,6 +55,47 @@ describe('DatasetExtractionProcessor', () => {
     );
   });
 
+  it('stores the proposed extraction separately from an edited value', async () => {
+    const row = {
+      id: 5,
+      dataset: { id: 3 },
+      sourceResourceId: 7,
+      data: { name: 'Manual' },
+      cellMetadata: { name: { sourceResourceId: 7, editedByUser: true } },
+    };
+    const repository = {
+      findOne: jest.fn().mockResolvedValue(row),
+      save: jest.fn(),
+    };
+    const journal = {
+      runVerified: jest.fn(async (_input, callback) =>
+        callback({ getRepository: () => repository }),
+      ),
+    };
+    const processor = new DatasetExtractionProcessor(journal as any);
+    const anchor = { sourceResourceId: 7, quote: 'Ada', editedByUser: false };
+    const execution = {
+      executionId: '018f1d8a-54d7-7d63-a1ee-5e9a6adca701',
+      taskType: 'dataset.extract-row',
+      payload: {
+        datasetId: 3,
+        recordId: 5,
+        resourceId: 7,
+        columnsToExtract: ['name'],
+        reviewOnly: true,
+      },
+      phase: 'domain_finalization',
+      result: { data: { name: 'Ada' }, cellMetadata: { name: anchor } },
+      error: null,
+    } as ExecutionEntity;
+    await processor.process(execution);
+    expect(row.data.name).toBe('Manual');
+    expect(row.cellMetadata.name).toMatchObject({
+      editedByUser: true,
+      proposal: { id: execution.executionId, value: 'Ada', anchor },
+    });
+  });
+
   it('applies a structured extraction result without a domain error field', async () => {
     const record = {
       id: 5,
