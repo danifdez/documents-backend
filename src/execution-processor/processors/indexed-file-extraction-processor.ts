@@ -30,13 +30,18 @@ export class IndexedFileExtractionProcessor implements ExecutionProcessor {
     return taskType === this.TASK_TYPE;
   }
 
-  async process(execution: ExecutionEntity): Promise<any> {
+  private getIndexedFileId(execution: ExecutionEntity): number {
     const indexedFileId = Number(execution.payload['indexedFileId']);
     if (!indexedFileId) {
       throw new Error(
         'indexed-file-extraction execution missing indexedFileId',
       );
     }
+    return indexedFileId;
+  }
+
+  async process(execution: ExecutionEntity): Promise<any> {
+    const indexedFileId = this.getIndexedFileId(execution);
 
     const file = await this.repository.findOne({
       where: { id: indexedFileId },
