@@ -3,6 +3,7 @@ import {
   IsNotEmpty,
   IsOptional,
   IsNumber,
+  IsInt,
   IsUUID,
   MaxLength,
   Min,
@@ -15,7 +16,8 @@ export class AskQuestionDto {
   @MaxLength(10000)
   question: string;
 
-  @IsNumber()
+  @IsInt()
+  @Min(1)
   @IsOptional()
   projectId?: number;
 
@@ -27,6 +29,18 @@ export class AskQuestionDto {
   @IsOptional()
   @MaxLength(500000)
   context?: string;
+
+  @IsOptional()
+  @IsInt()
+  @Min(1)
+  @Max(100)
+  limit?: number;
+
+  @IsOptional()
+  @IsNumber()
+  @Min(-1)
+  @Max(1)
+  scoreThreshold?: number;
 }
 
 export class SummarizeDto {
@@ -107,7 +121,8 @@ export class SemanticSearchDto {
   @MaxLength(10000)
   query: string;
 
-  @IsNumber()
+  @IsInt()
+  @Min(1)
   @IsOptional()
   projectId?: number;
 
@@ -115,9 +130,15 @@ export class SemanticSearchDto {
   @IsOptional()
   requestId?: string;
 
-  @IsNumber()
+  @IsInt()
   @IsOptional()
   @Min(1)
   @Max(20)
   limit?: number;
+
+  @IsOptional()
+  @IsNumber()
+  @Min(-1)
+  @Max(1)
+  scoreThreshold?: number;
 }

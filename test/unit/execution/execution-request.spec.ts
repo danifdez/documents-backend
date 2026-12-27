@@ -14,6 +14,7 @@ describe('Durable owned execution request acceptance', () => {
   const scope = { ownerPrincipal: 'user-7' };
   const payload = { requestJson: '{"messages":[]}', label: 'translate' };
   let service: ExecutionService;
+  const notifyReady = jest.fn();
   let requests: Map<string, ExecutionRequestEntity>;
   let executions: Map<string, ExecutionEntity>;
   let cancel: jest.Mock;
@@ -68,8 +69,10 @@ describe('Durable owned execution request acceptance', () => {
         throw new Error('Unexpected repository');
       },
     };
+    notifyReady.mockClear();
     service = Object.create(ExecutionService.prototype);
     Object.assign(service, {
+      workSignal: { notifyReady },
       dataSource: {
         transaction: async (callback) => callback(manager),
         getRepository: manager.getRepository,
@@ -98,6 +101,7 @@ describe('Durable owned execution request acceptance', () => {
     const first = await accept();
     expect((await accept()).executionId).toBe(first.executionId);
     expect(executions.size).toBe(1);
+    expect(notifyReady).toHaveBeenCalledTimes(1);
     expect(createExecutionStep).toHaveBeenCalledTimes(1);
     expect(await service.readRequest(requestId, scope)).toMatchObject({
       requestId,

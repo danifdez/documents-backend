@@ -135,9 +135,54 @@ describe('vector domain finalizers', () => {
     );
   });
 
+  it('overfetches and selects the best passage per owned indexed file', async () => {
+    const files = { find: jest.fn().mockResolvedValue([{ id: 4 }, { id: 5 }]) };
+    const hit = (id: number, score: number, text: string) => ({
+      metadata: { indexed_file_id: id, filename: id + '.txt' },
+      text,
+      score,
+    });
+    const searchIndexedFiles = jest
+      .fn()
+      .mockResolvedValue([
+        hit(5, 0.8, 'first'),
+        hit(4, 0.8, 'a'.repeat(301)),
+        hit(5, 0.7, 'second'),
+      ]);
+    const processor = new VectorSearchProcessor(
+      files as any,
+      { searchIndexedFiles } as any,
+    );
+    const result = await processor.process(
+      execution(
+        'indexed-file-search',
+        {
+          ownerType: 'agent',
+          ownerId: 8,
+          query: 'q',
+          limit: 2,
+          score_threshold: 0.5,
+        },
+        { queryEmbedding: [1] },
+      ),
+    );
+    expect(searchIndexedFiles).toHaveBeenCalledWith([1], 'agent', 8, 6, 0.5);
+    expect(result.finalResult).toEqual({
+      results: [
+        {
+          indexedFileId: 4,
+          score: 0.8,
+          filename: '4.txt',
+          snippet: 'a'.repeat(300) + '…',
+        },
+        { indexedFileId: 5, score: 0.8, filename: '5.txt', snippet: 'first' },
+      ],
+    });
+  });
+
   it('requires a structured result for vector searches', async () => {
     const files = { find: jest.fn().mockResolvedValue([]) };
-    const processor = new VectorSearchProcessor(files as any);
+    const processor = new VectorSearchProcessor(files as any, {} as any);
     await expect(
       processor.process(
         execution(
@@ -153,9 +198,12 @@ describe('vector domain finalizers', () => {
   });
 
   it('rejects indexed-file hits outside the execution owner scope', async () => {
-    const processor = new VectorSearchProcessor({
-      find: jest.fn().mockResolvedValue([]),
-    } as any);
+    const processor = new VectorSearchProcessor(
+      {
+        find: jest.fn().mockResolvedValue([]),
+      } as any,
+      {} as any,
+    );
 
     await expect(
       processor.process(

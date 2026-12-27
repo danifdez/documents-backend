@@ -8,7 +8,10 @@ import { buildEntityExtractionWorkflowSteps } from './entity-extraction-workflow
 import { buildKeywordsWorkflowSteps } from './keywords-workflow';
 import { buildKeyPointWorkflowSteps } from './key-point-workflow';
 import { buildDateExtractionWorkflowSteps } from './date-extraction-workflow';
-import { VectorStoreService } from '../vector/vector-store.service';
+import { executionTaskWork } from '../execution/execution-task-payload.types';
+import { ExecutionStepKind } from '../execution/execution-step-kind.enum';
+import { EXECUTION_STEP_PRIORITY } from '../execution/execution-scheduling-policy';
+import { RETRIEVAL_INPUT } from '../vector/ask-retrieval';
 import { AgeGraphService } from '../graph/age-graph.service';
 import { readFeaturesFromEnv } from '../common/feature-flags';
 import { contentHash } from '../execution/execution-canonical';
@@ -22,7 +25,6 @@ export class ModelService {
   constructor(
     private readonly executionService: ExecutionService,
     private readonly resourceService: ResourceService,
-    private readonly vectorStore: VectorStoreService,
     private readonly graphService: AgeGraphService,
   ) {}
 
@@ -55,28 +57,54 @@ export class ModelService {
     projectId?: number,
     requestId?: string,
     context?: string,
+    limit?: number,
+    scoreThreshold?: number,
   ): Promise<{ executionId: string }> {
-    const graphPromise = readFeaturesFromEnv().relationships
-      ? this.graphService.queryNeighborhoodForText(question, projectId)
-      : Promise.resolve({ entities: [], relationships: [] });
-    const [candidates, graph] = await Promise.all([
-      this.vectorStore.workspaceCandidates(projectId),
-      graphPromise,
-    ]);
-    const execution = await this.executionService.createInference(
+    const graph = readFeaturesFromEnv().relationships
+      ? await this.graphService.queryNeighborhoodForText(question, projectId)
+      : { relationships: [] };
+    const payload = {
+      question,
+      projectId,
+      requestId,
+      context,
+      graphContext: graph.relationships,
+      ...(limit != null ? { limit } : {}),
+      ...(scoreThreshold != null ? { score_threshold: scoreThreshold } : {}),
+    };
+    const priority = EXECUTION_STEP_PRIORITY[ExecutionPriority.HIGH];
+    const execution = await this.executionService.create(
       'ask',
       ExecutionPriority.HIGH,
-      {
-        question,
-        projectId,
-        requestId,
-        context,
-        graphContext: graph.relationships,
-      },
+      payload,
       {
         ownerPrincipal: scope.ownerPrincipal,
         requestId,
-        inputArtifacts: [this.vectorStore.vectorCandidatesArtifact(candidates)],
+        steps: [
+          {
+            stepKind: ExecutionStepKind.SERVICE,
+            requiredCapabilities: ['search'],
+            priority,
+            work: executionTaskWork(
+              'search',
+              {
+                query: question,
+                retrievalProfile: 'ask',
+              },
+              'Embed question',
+            ),
+          },
+          {
+            stepKind: ExecutionStepKind.INFERENCE,
+            requiredCapabilities: ['ask'],
+            priority,
+            dependsOnPrevious: true,
+            work: {
+              ...executionTaskWork('ask', payload),
+              coordination: { kind: RETRIEVAL_INPUT },
+            },
+          },
+        ],
       },
     );
     return { executionId: execution.executionId };
@@ -333,8 +361,8 @@ export class ModelService {
     projectId?: number,
     requestId?: string,
     limit?: number,
+    scoreThreshold?: number,
   ): Promise<{ executionId: string }> {
-    const candidates = await this.vectorStore.workspaceCandidates(projectId);
     const execution = await this.executionService.create(
       'search',
       ExecutionPriority.HIGH,
@@ -342,12 +370,12 @@ export class ModelService {
         query,
         projectId,
         requestId,
-        limit: limit || 10,
+        limit: limit ?? 10,
+        ...(scoreThreshold != null ? { score_threshold: scoreThreshold } : {}),
       },
       {
         ownerPrincipal: scope.ownerPrincipal,
         requestId,
-        inputArtifacts: [this.vectorStore.vectorCandidatesArtifact(candidates)],
       },
     );
     return { executionId: execution.executionId };

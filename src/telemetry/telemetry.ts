@@ -1,3 +1,4 @@
+import type { WorkspaceHit } from '../vector/vector-store.service';
 import {
   context,
   createContextKey,
@@ -58,8 +59,8 @@ function validExperimentId(value: unknown): value is string {
   return typeof value === 'string' && /^[A-Za-z0-9._-]{1,128}$/.test(value);
 }
 
-function tracerFor(experimentId?: string) {
-  if (!experimentId) return provider!.getTracer('documents-backend');
+function providerFor(experimentId?: string): TracerProvider {
+  if (!experimentId) return provider!;
   let selected = experimentProviders.get(experimentId);
   if (!selected) {
     const headers = Object.fromEntries(
@@ -73,7 +74,11 @@ function tracerFor(experimentId?: string) {
     });
     experimentProviders.set(experimentId, selected);
   }
-  return selected.getTracer('documents-backend');
+  return selected;
+}
+
+function tracerFor(experimentId?: string) {
+  return providerFor(experimentId).getTracer('documents-backend');
 }
 
 function makeProvider(headers?: Record<string, string>): TracerProvider {
@@ -82,7 +87,7 @@ function makeProvider(headers?: Record<string, string>): TracerProvider {
     sampler: new ParentBasedSampler({ root: new AlwaysOnSampler() }),
     spanLimits: {
       attributeCountLimit: 24,
-      attributeValueLengthLimit: 160,
+      attributeValueLengthLimit: captureRetrievalContent() ? 16384 : 160,
       eventCountLimit: 0,
       linkCountLimit: 0,
     },
@@ -412,7 +417,8 @@ export function recordExecutionEvent(event: ExecutionEventSnapshot): void {
   const parent = carrier
     ? propagation.extract(ROOT_CONTEXT, carrier)
     : ROOT_CONTEXT;
-  const span = tracerFor(carrier?.experimentId).startSpan(
+  const selected = providerFor(carrier?.experimentId);
+  const span = selected.getTracer('documents-backend').startSpan(
     metadata.name,
     {
       kind: SpanKind.INTERNAL,
@@ -423,6 +429,12 @@ export function recordExecutionEvent(event: ExecutionEventSnapshot): void {
   );
   if (metadata.failed) span.setStatus({ code: SpanStatusCode.ERROR });
   span.end(metadata.occurredAt);
+  if (executionsOnly && metadata.rootCompleted) {
+    // The evaluator waits for the committed terminal event. Never block publication.
+    void selected.forceFlush({ timeoutMillis: 3000 }).catch(() => {
+      console.warn('OpenTelemetry span flush failed or timed out');
+    });
+  }
 }
 
 export function tracedWork(
@@ -433,4 +445,64 @@ export function tracedWork(
   delete rest.traceContext;
   const carrier = safeTraceContext(saved);
   return carrier ? { ...rest, traceContext: carrier } : rest;
+}
+
+function captureRetrievalContent(): boolean {
+  const mode =
+    process.env.OTEL_INSTRUMENTATION_GENAI_CAPTURE_CONTENT ??
+    process.env.OTEL_CAPTURE_CONTENT;
+  return (
+    process.env.TELEMETRY === 'true' ||
+    ['SPAN_ONLY', 'SPAN_AND_EVENT'].includes(mode?.toUpperCase() ?? '')
+  );
+}
+
+export async function traceRetrieval(
+  saved: unknown,
+  query: string,
+  search: () => Promise<WorkspaceHit[]>,
+): Promise<WorkspaceHit[]> {
+  const carrier = safeTraceContext(saved);
+  if (!provider || !carrier) return search();
+  const parent = propagation.extract(ROOT_CONTEXT, carrier);
+  const span = tracerFor(carrier.experimentId).startSpan(
+    'Retrieve documents',
+    {
+      kind: SpanKind.INTERNAL,
+      attributes: {
+        ...revisionAttributes(parent),
+        'gen_ai.operation.name': 'retrieval',
+      },
+    },
+    parent,
+  );
+  try {
+    const hits = await search();
+    if (captureRetrievalContent() && span.isRecording()) {
+      span.setAttribute('gen_ai.retrieval.query.text', query);
+      const documents = hits.flatMap(({ metadata, score }) =>
+        metadata.source_id != null && metadata.part_number != null
+          ? [
+              {
+                id:
+                  String(metadata.source_id) +
+                  ':' +
+                  String(metadata.part_number),
+                score,
+              },
+            ]
+          : [],
+      );
+      span.setAttribute(
+        'gen_ai.retrieval.documents',
+        JSON.stringify(documents),
+      );
+    }
+    return hits;
+  } catch (error) {
+    span.setStatus({ code: SpanStatusCode.ERROR });
+    throw error;
+  } finally {
+    span.end();
+  }
 }

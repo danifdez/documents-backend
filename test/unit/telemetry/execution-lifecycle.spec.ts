@@ -19,6 +19,25 @@ describe('canonical execution telemetry projection', () => {
       ).not.toBeNull();
     }
   });
+  it.each(['completed', 'failed', 'cancelled', 'partial'])(
+    'requests a flush only for a terminal root transition to %s',
+    (to) => {
+      const project = (executionId: string, state: string) =>
+        executionEventMetadata({
+          traceContext: null,
+          envelope: {
+            eventType: 'execution.state_changed',
+            occurredAt: '2026-11-14T12:00:01Z',
+            rootExecutionId: uuid,
+            executionId,
+            payload: { to: state },
+          },
+        })?.rootCompleted;
+      expect(project(uuid, to)).toBe(true);
+      expect(project('11234567-89ab-4def-8123-456789abcdef', to)).toBe(false);
+      expect(project(uuid, 'running')).toBe(false);
+    },
+  );
   it.each(['running', 'waiting', 'completed', 'failed', 'cancelled'])(
     'projects the canonical %s transition',
     (state) => {

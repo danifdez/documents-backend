@@ -1,8 +1,12 @@
 import { Injectable } from '@nestjs/common';
 import { DataSource, EntityManager } from 'typeorm';
 
-const EMBEDDING_DIMENSIONS = 768;
-const MAX_CANDIDATES = 5_000;
+import {
+  EMBEDDING_DIMENSIONS,
+  MAX_CANDIDATES,
+  retrievePassages,
+  type Passage,
+} from './retrieval';
 
 export interface VectorPointInput {
   id: string;
@@ -14,6 +18,8 @@ export interface VectorReplacementObservation {
   pointCount: number;
   pointIds: string[];
 }
+
+export type WorkspaceHit = Passage;
 
 export type VectorCandidate = VectorPointInput;
 export type WorkspaceVectorSourceType = 'resource' | 'doc' | 'knowledge';
@@ -255,6 +261,42 @@ export class VectorStoreService {
     );
   }
 
+  async searchWorkspace(
+    query: unknown,
+    projectId: number | undefined,
+    limit: number,
+    threshold?: number,
+  ): Promise<WorkspaceHit[]> {
+    if (limit > 20) throw new Error('Invalid search limit');
+    const { hits: rows } = await retrievePassages(this.dataSource, query, {
+      scope: { kind: 'workspace', projectId },
+      limit,
+      threshold,
+    });
+    // Preserve the original post-ranking deduplication semantics.
+    const seen = new Set<string>();
+    return rows.filter(({ text }) => {
+      if (!text.trim() || seen.has(text)) return false;
+      seen.add(text);
+      return true;
+    });
+  }
+
+  async searchIndexedFiles(
+    embedding: unknown,
+    ownerType: 'agent' | 'assistant',
+    ownerId: number,
+    limit: number,
+    threshold?: number,
+  ): Promise<Passage[]> {
+    const { hits } = await retrievePassages(this.dataSource, embedding, {
+      scope: { kind: 'indexed-files', ownerType, ownerId },
+      limit,
+      threshold,
+    });
+    return hits;
+  }
+
   async workspaceCandidates(
     projectId?: number,
     limit = MAX_CANDIDATES,
@@ -270,20 +312,6 @@ export class VectorStoreService {
       [projectId == null ? null : String(projectId), safeLimit],
     );
     return rows.map((row) => this.rowToCandidate(row));
-  }
-
-  vectorCandidatesArtifact(candidates: VectorCandidate[]): {
-    role: string;
-    kind: string;
-    mediaType: string;
-    body: Buffer;
-  } {
-    return {
-      role: 'vector_candidates',
-      kind: 'vector_candidates',
-      mediaType: 'application/json',
-      body: Buffer.from(JSON.stringify({ candidates }), 'utf8'),
-    };
   }
 
   private rowToCandidate(row: Record<string, unknown>): VectorCandidate {
@@ -329,10 +357,6 @@ export class VectorStoreService {
     if (!trimmed.startsWith('[') || !trimmed.endsWith(']')) return [];
     if (trimmed === '[]') return [];
     return trimmed.slice(1, -1).split(',').map(Number);
-  }
-
-  private vectorLiteral(embedding: number[]): string {
-    return `[${embedding.join(',')}]`;
   }
 
   private safeLimit(limit: number): number {

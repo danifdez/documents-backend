@@ -877,6 +877,20 @@ describe('ExecutionAttemptService', () => {
     }
   });
 
+  it('wakes waiting claims on commit even when the signal races the first claim', async () => {
+    jest.useFakeTimers();
+    try {
+      const version = signal.readyVersion;
+      const pending = signal.waitForReady(version, 1_000);
+      signal.notifyReady();
+      await pending;
+      await signal.waitForReady(version, 1_000);
+      expect(jest.getTimerCount()).toBe(0);
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
   it('performs one immediate claim when waiting is disabled', async () => {
     const claim = jest.spyOn(service, 'claimReadyStep').mockResolvedValue(null);
 

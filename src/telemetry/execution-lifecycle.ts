@@ -42,6 +42,7 @@ export function executionEventMetadata(event: CommittedExecutionEvent): {
   occurredAt: Date;
   startedAt: Date;
   failed: boolean;
+  rootCompleted: boolean;
 } | null {
   const data = event.envelope;
   const type = readString(data.eventType);
@@ -54,8 +55,20 @@ export function executionEventMetadata(event: CommittedExecutionEvent): {
       : {};
   const startedAt = resolveStartedAt(event, occurredAt);
   const attributes = eventAttributes(data, type, payload);
+  const terminal =
+    type === 'execution.state_changed' &&
+    ['completed', 'failed', 'cancelled', 'partial'].includes(
+      readString(payload.to),
+    );
   return {
-    name: resolveSpanName(type, payload, attributes, event),
+    name: terminal
+      ? 'Execution lifecycle'
+      : resolveSpanName(type, attributes, event),
+    rootCompleted:
+      terminal &&
+      !!attributes['execution.executionId'] &&
+      attributes['execution.executionId'] ===
+        attributes['execution.rootExecutionId'],
     attributes,
     occurredAt,
     startedAt,
@@ -76,17 +89,10 @@ function resolveStartedAt(
 
 function resolveSpanName(
   type: string,
-  payload: Record<string, unknown>,
   attributes: Attributes,
   event: CommittedExecutionEvent,
 ): string {
   let name = eventSpanNames[type] ?? type;
-  if (
-    type === 'execution.state_changed' &&
-    ['completed', 'failed', 'cancelled'].includes(readString(payload.to))
-  ) {
-    name = 'Execution lifecycle';
-  }
   if (type === 'operation.started' || type === 'operation.finished') {
     const taskType = readString(event.stepWork?.taskType);
     const spanName = readString(event.stepWork?.spanName);

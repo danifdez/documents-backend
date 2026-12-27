@@ -26,7 +26,6 @@ describe('ModelService execution identities', () => {
     getTranslatedContentById: jest.Mock;
   };
   let service: ModelService;
-  let vectorStore: Record<string, jest.Mock>;
   let graphService: Record<string, jest.Mock>;
 
   beforeEach(() => {
@@ -44,15 +43,6 @@ describe('ModelService execution identities', () => {
       getContentById: jest.fn().mockResolvedValue('<p>Hola mundo</p>'),
       getTranslatedContentById: jest.fn().mockResolvedValue(null),
     };
-    vectorStore = {
-      workspaceCandidates: jest.fn().mockResolvedValue([]),
-      vectorCandidatesArtifact: jest.fn().mockReturnValue({
-        role: 'vector_candidates',
-        kind: 'vector_candidates',
-        mediaType: 'application/json',
-        body: Buffer.from('{"candidates":[]}'),
-      }),
-    };
     graphService = {
       queryNeighborhoodForText: jest.fn().mockResolvedValue({
         entities: [],
@@ -62,7 +52,6 @@ describe('ModelService execution identities', () => {
     service = new ModelService(
       executionService as any,
       resourceService as any,
-      vectorStore as any,
       graphService as any,
     );
   });
@@ -176,16 +165,15 @@ describe('ModelService execution identities', () => {
     );
   });
 
-  it('freezes vector and graph context before creating ask work', async () => {
+  it('retrieves context before generation and keeps graph context on the answer step', async () => {
     await expect(
       service.ask(scope, 'Who designed it?', 3, 'request-1'),
     ).resolves.toEqual({ executionId: executionIds.ask });
-    expect(vectorStore.workspaceCandidates).toHaveBeenCalledWith(3);
     expect(graphService.queryNeighborhoodForText).toHaveBeenCalledWith(
       'Who designed it?',
       3,
     );
-    expect(executionService.createInference).toHaveBeenCalledWith(
+    expect(executionService.create).toHaveBeenCalledWith(
       'ask',
       expect.any(String),
       expect.objectContaining({
@@ -195,24 +183,58 @@ describe('ModelService execution identities', () => {
       }),
       expect.objectContaining({
         ownerPrincipal: scope.ownerPrincipal,
-        inputArtifacts: [expect.any(Object)],
+        steps: [
+          expect.objectContaining({
+            stepKind: 'service',
+            work: expect.objectContaining({
+              taskType: 'search',
+              payload: expect.objectContaining({
+                query: 'Who designed it?',
+                retrievalProfile: 'ask',
+              }),
+            }),
+          }),
+          expect.objectContaining({
+            stepKind: 'inference',
+            dependsOnPrevious: true,
+            work: expect.objectContaining({
+              taskType: 'ask',
+              payload: expect.objectContaining({
+                projectId: 3,
+                graphContext: [],
+              }),
+            }),
+          }),
+        ],
       }),
     );
   });
 
-  it('freezes scoped vector candidates for semantic search', async () => {
+  it('accepts per-request retrieval criteria including a zero threshold', async () => {
+    await service.ask(scope, 'question', 3, undefined, 'context', 7, 0);
+    await service.semanticSearch(scope, 'query', 4, undefined, 6, 0.6);
+    expect(executionService.create.mock.calls[0][2]).toMatchObject({
+      projectId: 3,
+      context: 'context',
+      limit: 7,
+      score_threshold: 0,
+    });
+    expect(executionService.create.mock.calls[1][2]).toMatchObject({
+      projectId: 4,
+      limit: 6,
+      score_threshold: 0.6,
+    });
+  });
+
+  it('queues only the query and scope for semantic search', async () => {
     await expect(
       service.semanticSearch(scope, 'engine', 3, 'request-2', 4),
     ).resolves.toEqual({ executionId: executionIds.search });
-    expect(vectorStore.workspaceCandidates).toHaveBeenCalledWith(3);
     expect(executionService.create).toHaveBeenCalledWith(
       'search',
       expect.any(String),
       { query: 'engine', projectId: 3, requestId: 'request-2', limit: 4 },
-      expect.objectContaining({
-        ownerPrincipal: scope.ownerPrincipal,
-        inputArtifacts: [expect.any(Object)],
-      }),
+      { ownerPrincipal: scope.ownerPrincipal, requestId: 'request-2' },
     );
   });
 

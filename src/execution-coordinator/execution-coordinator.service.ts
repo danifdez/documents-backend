@@ -112,6 +112,7 @@ export class ExecutionCoordinatorService {
       if (current && !TERMINAL_STATUSES.has(current.status)) {
         await this.executionService.markAsCompleted(execution.executionId, {
           publication: result.publication,
+          finalResult: result.finalResult,
         });
       }
     } catch (error) {

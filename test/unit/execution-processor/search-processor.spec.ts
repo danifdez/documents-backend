@@ -1,0 +1,39 @@
+import { SearchProcessor } from '../../../src/execution-processor/processors/search-processor';
+import type { VectorStoreService } from '../../../src/vector/vector-store.service';
+import type { ExecutionEntity } from '../../../src/execution/execution.entity';
+
+describe('SearchProcessor', () => {
+  const results = [{ text: 'passage', score: 0.85, metadata: {} }];
+  const payload = {
+    query: 'question',
+    limit: 10,
+    projectId: 7,
+    requestId: 'ref',
+  };
+
+  it('publishes and persists the ranked hits without the query embedding', async () => {
+    const searchWorkspace = jest.fn().mockResolvedValue(results);
+    const processor = new SearchProcessor({
+      searchWorkspace,
+    } as unknown as VectorStoreService);
+    const result = await processor.process({
+      payload,
+      result: { queryEmbedding: [1] },
+    } as unknown as ExecutionEntity);
+    expect(searchWorkspace).toHaveBeenCalledWith([1], 7, 10, undefined);
+    expect(result.finalResult).toEqual({ results });
+    expect(result.publication).toEqual({
+      socketEvent: 'searchResponse',
+      payload: { results, requestId: 'ref' },
+    });
+  });
+
+  it('preserves frozen results of jobs already in flight', async () => {
+    const processor = new SearchProcessor({} as VectorStoreService);
+    const result = await processor.process({
+      payload,
+      result: { results },
+    } as unknown as ExecutionEntity);
+    expect(result.finalResult).toEqual({ results });
+  });
+});

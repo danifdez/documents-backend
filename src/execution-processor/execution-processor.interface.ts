@@ -6,6 +6,8 @@ export interface ExecutionProcessorResult {
   message?: string;
   reason?: string;
   publication?: ExecutionPublication;
+  /** Persist a domain result in place of intermediate worker output at completion. */
+  finalResult?: Record<string, unknown>;
   [key: string]: unknown;
 }
 

@@ -26,6 +26,8 @@ interface FinalizerIdentity {
 }
 
 export interface AskExecutionPayload extends FinalizerIdentity {
+  limit?: number;
+  score_threshold?: number;
   question: string;
   projectId?: number;
   requestId?: string;
@@ -206,10 +208,11 @@ export interface RelationshipExtractionReducePayload extends FinalizerIdentity {
 }
 
 export interface SearchExecutionPayload extends FinalizerIdentity {
+  retrievalProfile?: 'ask';
   query: string;
   projectId?: number;
   requestId?: string;
-  limit: number;
+  limit?: number;
   score_threshold?: number;
 }
 

@@ -10,6 +10,7 @@ describe('Execution capture options', () => {
       create: (value) => value,
       save: jest.fn(async (value) => value),
     };
+    service.workSignal = { notifyReady: jest.fn() };
     service.dataSource = {
       transaction: jest.fn((callback) =>
         callback({ getRepository: () => repository }),

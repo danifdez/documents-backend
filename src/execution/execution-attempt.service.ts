@@ -404,14 +404,17 @@ export class ExecutionAttemptService {
     input: ClaimExecutionStepInput,
     deadline: number,
   ): Promise<StepAssignment | null> {
-    const assignment = await this.claimReadyStep(input);
-    const remaining = deadline - Date.now();
-    if (assignment || remaining <= 0) return assignment;
-
-    await new Promise<void>((resolve) => {
-      setTimeout(resolve, Math.min(CLAIM_RETRY_INTERVAL_MS, remaining));
-    });
-    return this.pollForAssignment(input, deadline);
+    // Keep a bounded fallback for delayed work or another Backend instance.
+    while (true) {
+      const version = this.workSignal.readyVersion;
+      const assignment = await this.claimReadyStep(input);
+      const remaining = deadline - Date.now();
+      if (assignment || remaining <= 0) return assignment;
+      await this.workSignal.waitForReady(
+        version,
+        Math.min(CLAIM_RETRY_INTERVAL_MS, remaining),
+      );
+    }
   }
 
   startAttempt(
@@ -1435,6 +1438,7 @@ export class ExecutionAttemptService {
   async processReceivedResults(limit = 20): Promise<number> {
     let processed = 0;
     while (processed < limit) {
+      let released = 0;
       const found = await this.dataSource.transaction(async (manager) => {
         const loadPendingResult = async () => {
           const rows = await manager.query(`
@@ -1592,7 +1596,7 @@ export class ExecutionAttemptService {
           step.status === ExecutionStepStatus.COMPLETED &&
           !executionHasTerminalIntent
         ) {
-          await releaseExecutionStepDependents(
+          released = await releaseExecutionStepDependents(
             manager,
             step.stepId,
             this.artifactStorage,
@@ -1623,6 +1627,7 @@ export class ExecutionAttemptService {
         return true;
       });
       if (!found) break;
+      if (released > 0) this.workSignal.notifyReady();
       processed += 1;
     }
     return processed;

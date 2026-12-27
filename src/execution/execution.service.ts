@@ -1,3 +1,4 @@
+import { ExecutionWorkSignal } from './execution-work-signal';
 import { chatSourceWarning } from './chat-source-warning';
 import { WORKSPACE_FILE_READ_TOOL_NAME } from './execution-tool.constants';
 import { claimAvailable } from '../utils/claim-available';
@@ -147,7 +148,11 @@ export interface CreateExecutionOptions {
   ownerPrincipal?: string;
   // A null initial step records an externally driven execution without queue work.
   initialStep?: Omit<CreateExecutionStepInput, 'executionId'> | null;
-  steps?: Array<Omit<CreateExecutionStepInput, 'executionId'>>;
+  steps?: Array<
+    Omit<CreateExecutionStepInput, 'executionId'> & {
+      dependsOnPrevious?: boolean;
+    }
+  >;
   inputArtifacts?: Array<{
     role: string;
     kind: string;
@@ -294,6 +299,7 @@ interface FingerprintEvidence {
 }
 
 interface ExecutionStatusUpdateOptions {
+  finalResult?: Record<string, unknown>;
   completionKind?: string;
   completionReason?: string;
   cancellationReason?: string;
@@ -417,6 +423,7 @@ export class ExecutionService {
     private readonly artifacts: ExecutionArtifactService,
     private readonly completionValidator: ExecutionCompletionValidator,
     private readonly conversations: ExecutionConversationService,
+    private readonly workSignal: ExecutionWorkSignal,
   ) {}
 
   resolveAccessScope(user: unknown): ExecutionAccessScope {
@@ -942,7 +949,7 @@ export class ExecutionService {
       : undefined;
     const executionId = randomUUID();
     const rootExecutionId = options?.rootExecutionId ?? executionId;
-    return await this.dataSource.transaction(async (manager) => {
+    const created = await this.dataSource.transaction(async (manager) => {
       const executionRepo = manager.getRepository(ExecutionEntity);
       const { acceptance, existing } = await this.prepareAcceptedRequest(
         manager,
@@ -1058,7 +1065,7 @@ export class ExecutionService {
         eventRoot.lastEventId = executionEvent.eventId;
         await executionRepo.save(eventRoot);
       }
-      const steps =
+      const steps: NonNullable<CreateExecutionOptions['steps']> =
         options?.steps ??
         (options?.initialStep === null
           ? []
@@ -1071,9 +1078,19 @@ export class ExecutionService {
                 ...options?.initialStep,
               },
             ]);
+      // Resolve generated dependency IDs after request acceptance so that
+      // retries have the same request hash as the original workflow.
+      let previousStepId: string | undefined;
       await forEachSequential(steps.entries(), async ([index, step]) => {
-        await createExecutionStep(manager, {
+        if (step.dependsOnPrevious && !previousStepId) {
+          throw new BadRequestException('missing_previous_step');
+        }
+        const createdStep = await createExecutionStep(manager, {
           ...step,
+          dependsOnStepIds:
+            step.dependsOnPrevious && previousStepId
+              ? [...(step.dependsOnStepIds ?? []), previousStepId]
+              : step.dependsOnStepIds,
           work:
             captureAuthorization &&
             step.stepKind === ExecutionStepKind.INFERENCE
@@ -1086,6 +1103,7 @@ export class ExecutionService {
           executionId,
           causedByEventId: step.causedByEventId ?? executionEvent.eventId,
         });
+        previousStepId = createdStep.stepId;
       });
       const saved = await executionRepo.save(execution);
       if (acceptance) {
@@ -1094,6 +1112,9 @@ export class ExecutionService {
       }
       return saved;
     });
+    // Notify only after commit so claimers can immediately see the new rows.
+    if (created.executionId === executionId) this.workSignal.notifyReady();
+    return created;
   }
 
   private async prepareAcceptedRequest<TTaskType extends ExecutionTaskType>(
@@ -1459,6 +1480,12 @@ export class ExecutionService {
         throw new ConflictException('waiting_requires_durable_condition');
       }
       execution.status = status;
+      if (
+        status === ExecutionStatus.COMPLETED &&
+        options?.finalResult !== undefined
+      ) {
+        execution.result = options.finalResult;
+      }
       execution.waitReason = null;
       execution.waitCondition = null;
       execution.resumePhase = null;
@@ -1661,6 +1688,7 @@ export class ExecutionService {
   async markAsCompleted(
     executionId: string,
     options?: {
+      finalResult?: Record<string, unknown>;
       completionKind?: string;
       completionReason?: string;
       publication?: ExecutionPublication;

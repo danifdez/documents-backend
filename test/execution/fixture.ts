@@ -214,6 +214,7 @@ export function createExecutionFixture(
       artifactStorage,
     );
     budgets = new ExecutionProgressService(dataSource, config);
+    const workSignal = new ExecutionWorkSignal();
     service = new ExecutionService(
       dataSource,
       dataSource.getRepository(ExecutionEntity),
@@ -227,12 +228,13 @@ export function createExecutionFixture(
       new ExecutionConversationService(dataSource, artifactStorage, {
         isEnabled: (flag: string) => flag === 'browser_federation',
       } as any),
+      workSignal,
     );
     attemptService = new ExecutionAttemptService(
       dataSource,
       new ExecutionContractValidator(),
       artifactStorage,
-      new ExecutionWorkSignal(),
+      workSignal,
     );
     workerService = new WorkerService(
       dataSource.getRepository(WorkerEntity),

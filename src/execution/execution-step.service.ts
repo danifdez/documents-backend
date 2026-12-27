@@ -5,6 +5,10 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import { randomUUID } from 'node:crypto';
+import {
+  materializeAskRetrieval,
+  RETRIEVAL_INPUT,
+} from '../vector/ask-retrieval';
 import { tracedWork } from '../telemetry/telemetry';
 import { EntityManager, In, Repository } from 'typeorm';
 import { ExecutionEntity } from './execution.entity';
@@ -205,6 +209,7 @@ export async function releaseExecutionStepDependents(
       manager,
       stepRepo,
       candidate,
+      completedStepId,
       artifactStorage,
     );
     candidate.status = ExecutionStepStatus.READY;
@@ -249,10 +254,19 @@ async function materializeCoordinatedInput(
   manager: EntityManager,
   stepRepo: Repository<ExecutionStepEntity>,
   candidate: ExecutionStepEntity,
+  completedStepId: string,
   artifactStorage: ExecutionArtifactStorageService,
 ): Promise<void> {
   const work = (candidate.work ?? {}) as Record<string, unknown>;
   const coordination = work.coordination as Record<string, unknown> | undefined;
+  if (coordination?.kind === RETRIEVAL_INPUT) {
+    return materializeAskRetrieval(
+      manager,
+      candidate,
+      completedStepId,
+      artifactStorage,
+    );
+  }
   if (coordination?.kind === CONTEXT_INPUT_FINAL_COORDINATION) {
     await materializeContextInput(
       manager,

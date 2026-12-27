@@ -1,7 +1,13 @@
 import { Injectable } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { In, Repository } from 'typeorm';
-import { ExecutionProcessor } from '../execution-processor.interface';
+import { VectorStoreService } from '../../vector/vector-store.service';
+import { traceRetrieval } from '../../telemetry/telemetry';
+import type { IndexedFileSearchPayload } from '../../execution/execution-task-payload.types';
+import {
+  ExecutionProcessor,
+  ExecutionProcessorResult,
+} from '../execution-processor.interface';
 import { ExecutionEntity } from '../../execution/execution.entity';
 import { IndexedFileEntity } from '../../indexed-file/indexed-file.entity';
 
@@ -12,16 +18,67 @@ export class VectorSearchProcessor implements ExecutionProcessor {
   constructor(
     @InjectRepository(IndexedFileEntity)
     private readonly indexedFileRepository: Repository<IndexedFileEntity>,
+    private readonly vectors: VectorStoreService,
   ) {}
 
   canProcess(taskType: string): boolean {
     return this.taskTypes.has(taskType);
   }
 
-  async process(
-    execution: ExecutionEntity,
-  ): Promise<{ success: true; resultCount: number }> {
+  async process(execution: ExecutionEntity): Promise<ExecutionProcessorResult> {
     const result = execution.result as Record<string, unknown> | null;
+    if (result?.queryEmbedding != null) {
+      const {
+        query,
+        ownerType,
+        ownerId,
+        limit: requested,
+        score_threshold,
+      } = execution.payload as IndexedFileSearchPayload;
+      const limit = Math.max(1, Math.min(requested || 10, 100));
+      const hits = await traceRetrieval(execution.traceContext, query, () =>
+        this.vectors.searchIndexedFiles(
+          result.queryEmbedding,
+          ownerType,
+          ownerId,
+          Math.min(limit * 3, 100),
+          score_threshold,
+        ),
+      );
+      const files = new Map<
+        number,
+        {
+          indexedFileId: number;
+          filename: string;
+          snippet: string;
+          score: number;
+        }
+      >();
+      for (const { text, metadata, score } of hits) {
+        const indexedFileId = this.positiveId(metadata.indexed_file_id);
+        if (files.has(indexedFileId)) continue;
+        const chars = Array.from(text.trim());
+        files.set(indexedFileId, {
+          indexedFileId,
+          filename: String(metadata.filename ?? ''),
+          score,
+          snippet:
+            chars.length > 300
+              ? chars.slice(0, 300).join('') + '…'
+              : chars.join(''),
+        });
+      }
+      const results = [...files.values()]
+        .sort((a, b) => b.score - a.score || a.indexedFileId - b.indexedFileId)
+        .slice(0, limit);
+      await this.validateIndexedFileResults(execution, results);
+      return {
+        success: true,
+        resultCount: results.length,
+        finalResult: { results },
+      };
+    }
+    // Older, already dispatched jobs carry their scoped results.
     if (!Array.isArray(result?.results)) {
       throw new TypeError(`${execution.taskType} result requires results`);
     }

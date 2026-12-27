@@ -35,6 +35,8 @@ export class ModelController {
       questionData.projectId,
       questionData.requestId,
       questionData.context,
+      questionData.limit,
+      questionData.scoreThreshold,
     );
   }
 
@@ -129,6 +131,7 @@ export class ModelController {
       body.projectId,
       body.requestId,
       body.limit,
+      body.scoreThreshold,
     );
   }
 }
