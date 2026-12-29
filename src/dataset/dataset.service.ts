@@ -804,38 +804,57 @@ export class DatasetService {
   }
 
   private recordFieldError(field: DatasetField, value: unknown): string | null {
-    const fieldLabel = `Field "${field.name}"`;
     switch (field.type) {
       case 'number':
-        return Number.isNaN(Number(value))
-          ? `${fieldLabel} must be a valid number`
-          : null;
+        return this.numberFieldError(field, value);
       case 'boolean':
-        return typeof value === 'boolean' ||
-          value === 'true' ||
-          value === 'false'
-          ? null
-          : `${fieldLabel} must be a boolean`;
+        return this.booleanFieldError(field, value);
       case 'date':
       case 'datetime':
-        return this.isValidRecordDate(value)
-          ? null
-          : `${fieldLabel} must be a valid ${field.type}`;
+        return this.dateFieldError(field, value);
       case 'time':
-        return typeof value === 'string' && /^\d{2}:\d{2}(:\d{2})?$/.test(value)
-          ? null
-          : `${fieldLabel} must be a valid time (HH:mm or HH:mm:ss)`;
+        return this.timeFieldError(field, value);
       case 'select':
-        return !field.options ||
-          ((typeof value === 'string' ||
-            typeof value === 'number' ||
-            typeof value === 'boolean') &&
-            field.options.includes(String(value)))
-          ? null
-          : `${fieldLabel} must be one of: ${field.options.join(', ')}`;
+        return this.selectFieldError(field, value);
       default:
         return null;
     }
+  }
+
+  private numberFieldError(field: DatasetField, value: unknown): string | null {
+    return Number.isNaN(Number(value))
+      ? `Field "${field.name}" must be a valid number`
+      : null;
+  }
+
+  private booleanFieldError(field: DatasetField, value: unknown): string | null {
+    const isBooleanValue =
+      typeof value === 'boolean' || value === 'true' || value === 'false';
+    return isBooleanValue ? null : `Field "${field.name}" must be a boolean`;
+  }
+
+  private dateFieldError(field: DatasetField, value: unknown): string | null {
+    return this.isValidRecordDate(value)
+      ? null
+      : `Field "${field.name}" must be a valid ${field.type}`;
+  }
+
+  private timeFieldError(field: DatasetField, value: unknown): string | null {
+    const isTime =
+      typeof value === 'string' && /^\d{2}:\d{2}(:\d{2})?$/.test(value);
+    return isTime
+      ? null
+      : `Field "${field.name}" must be a valid time (HH:mm or HH:mm:ss)`;
+  }
+
+  private selectFieldError(field: DatasetField, value: unknown): string | null {
+    if (!field.options) return null;
+    const isScalar =
+      typeof value === 'string' ||
+      typeof value === 'number' ||
+      typeof value === 'boolean';
+    if (isScalar && field.options.includes(String(value))) return null;
+    return `Field "${field.name}" must be one of: ${field.options.join(', ')}`;
   }
 
   private isValidRecordDate(value: unknown): boolean {
