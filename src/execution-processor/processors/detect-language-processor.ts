@@ -51,9 +51,7 @@ export class DetectLanguageProcessor implements ExecutionProcessor {
     return detectedLanguage;
   }
 
-  private mapEffectFailure(
-    error: unknown,
-  ): { success: false; reason: string } {
+  private mapEffectFailure(error: unknown): { success: false; reason: string } {
     if (error instanceof DetectLanguageResourceNotFoundError) {
       return { success: false, reason: 'not_found' };
     }
