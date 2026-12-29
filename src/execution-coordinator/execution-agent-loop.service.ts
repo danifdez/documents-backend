@@ -478,9 +478,9 @@ export class ExecutionAgentLoopService implements ExecutionNextStepSelector {
     let confirmationPending = false;
     let continuation: AgentLoopContinuation = { kind: 'normal' };
     await forEachSequential(calls.entries(), async ([index, call]) => {
-      const materializePreparedCall = async (
-        prepared: { plan: ExecutionToolPlanEntity },
-      ): Promise<void> => {
+      const materializePreparedCall = async (prepared: {
+        plan: ExecutionToolPlanEntity;
+      }): Promise<void> => {
         const disposition = await this.toolPlans.getMaterializationDisposition(
           call.toolCallId,
         );
