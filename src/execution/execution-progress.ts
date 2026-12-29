@@ -319,8 +319,7 @@ function applyBudgetReservationEvent(
   normalized.operationKind ??= 'inference';
   budget.reservations[reservation.operationId] = normalized;
   if (reservation.status !== 'reserved') return;
-  const usage =
-    budget.grants[reservation.grantId]?.usage[reservation.bucket];
+  const usage = budget.grants[reservation.grantId]?.usage[reservation.bucket];
   if (!usage) return;
   usage.reserved += 1;
   usage.available = Math.max(
