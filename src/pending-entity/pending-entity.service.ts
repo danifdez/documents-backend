@@ -180,22 +180,9 @@ export class PendingEntityService {
     );
 
     if (!entity) {
-      // Create new entity with appropriate scope
-      const createDto: any = {
-        name: pending.name,
-        entityTypeId: pending.entityType.id,
-        aliases: allAliases.length > 0 ? allAliases : undefined,
-      };
-
-      if (pending.scope === 'global') {
-        createDto.global = true;
-      }
-
-      if (pending.scope === 'project' && resource.project) {
-        createDto.projectIds = [this.resolveProjectId(resource)];
-      }
-
-      entity = await this.entityService.create(createDto);
+      entity = await this.entityService.create(
+        this.buildPendingEntityCreateDto(pending, resource, allAliases),
+      );
     } else {
       // Entity exists, update scope if needed
       if (pending.scope === 'global' && !entity.global) {
@@ -217,6 +204,28 @@ export class PendingEntityService {
 
     // Remove the pending entity from database
     await this.repository.remove(pending);
+  }
+
+  private buildPendingEntityCreateDto(
+    pending: PendingEntityEntity,
+    resource: ResourceEntity,
+    allAliases: NonNullable<PendingEntityEntity['aliases']>,
+  ): any {
+    const createDto: any = {
+      name: pending.name,
+      entityTypeId: pending.entityType.id,
+      aliases: allAliases.length > 0 ? allAliases : undefined,
+    };
+
+    if (pending.scope === 'global') {
+      createDto.global = true;
+    }
+
+    if (pending.scope === 'project' && resource.project) {
+      createDto.projectIds = [this.resolveProjectId(resource)];
+    }
+
+    return createDto;
   }
 
   async confirmEntities(
