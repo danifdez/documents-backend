@@ -106,9 +106,7 @@ function hasPendingRepair(steps: TerminalCandidateSnapshot['steps']): boolean {
 function hasUnresolvedOperation(
   statuses: TerminalCandidateSnapshot['operationStatuses'],
 ): boolean {
-  return statuses.some((status) =>
-    UNRESOLVED_OPERATION_STATUSES.has(status),
-  );
+  return statuses.some((status) => UNRESOLVED_OPERATION_STATUSES.has(status));
 }
 
 function hasResult(snapshot: TerminalCandidateSnapshot): boolean {
