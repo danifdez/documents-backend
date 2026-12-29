@@ -161,9 +161,7 @@ function assertReservationShape(
   }
 }
 
-function assertToolCallId(
-  request: OperationBudgetReservationRequest,
-): void {
+function assertToolCallId(request: OperationBudgetReservationRequest): void {
   if (
     request.operationKind === 'tool_call' &&
     !EXECUTION_UUID_PATTERN.test(String(request.toolCallId ?? ''))
