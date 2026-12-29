@@ -74,7 +74,11 @@ export function assertInferenceExchange(
   assertInferenceExchangeEnvelope(value, execution, step, attemptId);
   assertInferenceExchangeRequest(value);
   assertInferenceExchangeKeys(value, [
-    'schemaVersion', 'executionId', 'stepId', 'operationId', 'attemptId',
+    'schemaVersion',
+    'executionId',
+    'stepId',
+    'operationId',
+    'attemptId',
     'callIndex', 'startedAt', 'finishedAt', 'durationMs', 'status', 'request', 'response',
   ]);
   assertInferenceExchangeKeys(value.request, [
