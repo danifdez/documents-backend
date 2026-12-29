@@ -189,8 +189,7 @@ export class EurostatProvider implements DataSourceProvider {
       remaining = Math.floor(remaining / sizes[d]);
 
       const dimName = dimensionIds[d];
-      record[dimName] =
-        dimensionCodes[d]?.get(dimIndex) || String(dimIndex);
+      record[dimName] = dimensionCodes[d]?.get(dimIndex) || String(dimIndex);
       record[`${dimName}_label`] =
         dimensionLabels[d]?.get(dimIndex) || record[dimName];
     }
