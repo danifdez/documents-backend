@@ -116,7 +116,9 @@ function assertInferenceExchangeEnvelope(
     rejectInvalidInferenceExchange();
   if (![
     'started', 'completed', 'http_error', 'transport_error', 'invalid_response', 'response_too_large',
-  ].includes(value.status)) rejectInvalidInferenceExchange();
+    ].includes(value.status)
+  )
+    rejectInvalidInferenceExchange();
 }
 
 function assertInferenceExchangeRequest(value: InferenceExchangeValue): void {
