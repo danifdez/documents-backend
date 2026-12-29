@@ -1,4 +1,6 @@
 import { randomUUID } from 'node:crypto';
+import { validateSync } from 'class-validator';
+import { SemanticSearchDto } from '../../../src/model/dto/model.dto';
 import { ModelService } from '../../../src/model/model.service';
 import { buildSummarizeWorkflowSteps } from '../../../src/model/summarize-workflow';
 import { buildEntityExtractionWorkflowSteps } from '../../../src/model/entity-extraction-workflow';
@@ -223,6 +225,37 @@ describe('ModelService execution identities', () => {
       projectId: 4,
       limit: 6,
       score_threshold: 0.6,
+    });
+  });
+
+  it('accepts a single query or a bounded list of non-blank strings', () => {
+    const validate = (query: unknown) =>
+      validateSync(Object.assign(new SemanticSearchDto(), { query }));
+    for (const query of ['one', ['one'], Array(20).fill('text')]) {
+      expect(validate(query)).toHaveLength(0);
+    }
+    for (const query of [
+      [],
+      [' '],
+      ['text', 1],
+      [['text']],
+      Array(21).fill('text'),
+      ['x'.repeat(10001)],
+    ]) {
+      expect(validate(query).length).toBeGreaterThan(0);
+    }
+  });
+
+  it('queues the entire batch in one search execution', async () => {
+    const texts = ['alpha', 'beta'];
+    await service.semanticSearch(scope, texts, 7, 'request', 3, 0.7);
+    expect(executionService.create).toHaveBeenCalledTimes(1);
+    expect(executionService.create.mock.calls[0][2]).toEqual({
+      query: texts,
+      projectId: 7,
+      requestId: 'request',
+      limit: 3,
+      score_threshold: 0.7,
     });
   });
 

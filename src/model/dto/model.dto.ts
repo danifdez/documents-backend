@@ -5,6 +5,8 @@ import {
   IsNumber,
   IsInt,
   IsUUID,
+  Matches,
+  ValidateBy,
   MaxLength,
   Min,
   Max,
@@ -116,10 +118,20 @@ export class KeywordsDto {
 }
 
 export class SemanticSearchDto {
-  @IsString()
-  @IsNotEmpty()
-  @MaxLength(10000)
-  query: string;
+  // A scalar keeps the flat response. Arrays return ordered groups, even for one query.
+  @IsString({ each: true })
+  @Matches(/\S/, { each: true })
+  @MaxLength(10000, { each: true })
+  @ValidateBy({
+    name: 'searchQuerySize',
+    validator: {
+      validate: (value: unknown) =>
+        typeof value === 'string' ||
+        (Array.isArray(value) && value.length > 0 && value.length <= 20),
+      defaultMessage: () => 'Expected one query or an array of 1 to 20 queries',
+    },
+  })
+  query: string | string[];
 
   @IsInt()
   @Min(1)

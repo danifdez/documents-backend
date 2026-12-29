@@ -209,7 +209,7 @@ export interface RelationshipExtractionReducePayload extends FinalizerIdentity {
 
 export interface SearchExecutionPayload extends FinalizerIdentity {
   retrievalProfile?: 'ask';
-  query: string;
+  query: string | string[];
   projectId?: number;
   requestId?: string;
   limit?: number;

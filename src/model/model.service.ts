@@ -357,7 +357,7 @@ export class ModelService {
 
   async semanticSearch(
     scope: ExecutionAccessScope,
-    query: string,
+    query: string | string[],
     projectId?: number,
     requestId?: string,
     limit?: number,

@@ -5,6 +5,7 @@ import { ExecutionStepEntity } from '../../src/execution/execution-step.entity';
 import { ExecutionStatus } from '../../src/execution/execution-status.enum';
 import { canonicalHash } from '../../src/execution/execution.service';
 import { ChatExecutionPayload } from '../../src/execution/execution-task-payload.types';
+import { ConversationArtifactRevisionEntity } from '../../src/conversation/conversation-artifact-revision.entity';
 import { ConversationSessionEntity } from '../../src/conversation/conversation-session.entity';
 import {
   ConversationTurnEntity,
@@ -433,11 +434,26 @@ export function registerConversationsCases(getContext: ExecutionFixture): void {
     const promotedSnapshot = JSON.parse(
       promotedContextArtifact.body!.toString(),
     );
-    expect(promotedSnapshot.sourceConversation.revision).toBe(2);
+    const history = await dataSource
+      .getRepository(ConversationArtifactRevisionEntity)
+      .findOneByOrFail({
+        artifactId: session.conversationArtifactId,
+        revision: 2,
+      });
+    expect(promotedSnapshot.sourceConversation).toEqual({
+      artifactId: history.artifactId,
+      revision: 2,
+      contentHash: canonicalHash(history.messages),
+    });
+    // The active turn was recorded before cancellation. The queued one never ran.
+    expect(history.messages).toMatchObject([
+      { turnId: first.turnId, role: 'user', content: 'First message' },
+      { turnId: third.turnId, role: 'user', content: 'Third message' },
+    ]);
     expect(promotedSnapshot.effectivePayload.conversation).toEqual([
-      { role: 'user', content: 'First message' },
       { role: 'user', content: 'Third message' },
     ]);
+    expect(promotedSnapshot.effectivePayload.continuityCapsule).toBeNull();
   });
 
   it('serializes concurrent messages into one session and one active turn', async () => {

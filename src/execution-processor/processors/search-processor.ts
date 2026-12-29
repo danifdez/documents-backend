@@ -33,18 +33,36 @@ export class SearchProcessor implements ExecutionProcessor {
     const result = execution.result as {
       results?: WorkspaceHit[];
       queryEmbedding?: unknown;
+      queryEmbeddings?: unknown[];
     } | null;
-    // In-flight requests from older workers already contain ranked hits.
-    const results = Array.isArray(result?.results)
-      ? result.results
-      : await traceRetrieval(execution.traceContext, query, () =>
-          this.vectors.searchWorkspace(
-            result?.queryEmbedding,
-            projectId,
-            limit,
-            score_threshold,
-          ),
-        );
+    const retrieve = (text: string, embedding: unknown) =>
+      traceRetrieval(execution.traceContext, text, () =>
+        this.vectors.searchWorkspace(
+          embedding,
+          projectId,
+          limit,
+          score_threshold,
+        ),
+      );
+
+    let results: WorkspaceHit[] | WorkspaceHit[][];
+    if (Array.isArray(query)) {
+      const embeddings = result?.queryEmbeddings;
+      if (!Array.isArray(embeddings) || embeddings.length !== query.length) {
+        throw new Error('Expected one embedding per query');
+      }
+      // Preserve empty groups and query order without exhausting the DB pool.
+      const groups: WorkspaceHit[][] = [];
+      for (const [index, text] of query.entries()) {
+        groups.push(await retrieve(text, embeddings[index]));
+      }
+      results = groups;
+    } else {
+      // In-flight requests from older workers already contain ranked hits.
+      results = Array.isArray(result?.results)
+        ? result.results
+        : await retrieve(query, result?.queryEmbedding);
+    }
 
     return {
       success: true,
